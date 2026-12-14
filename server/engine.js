@@ -557,6 +557,60 @@ export function rescueDetainee(state, rescuer, { targetUserId }) {
   return { ok: true, targetUserId: target.id, message: `${target.displayName}님의 보석금 ${bail.toLocaleString()}냥을 대납해 구출했습니다! (+명성 35)` };
 }
 
+export function ensureDailyMissions(state, user) {
+  const curDay = state.season?.day || 1;
+  const dm = user.season.dailyMissions;
+  if (!dm || dm.day !== curDay) {
+    user.season.dailyMissions = {
+      day: curDay,
+      trade: false,
+      op: false,
+      chat: false,
+      claimed: { trade: false, op: false, chat: false },
+      allBonusClaimed: false,
+    };
+  }
+  return user.season.dailyMissions;
+}
+
+export function markDailyMission(state, user, kind) {
+  if (!user || !['trade', 'op', 'chat'].includes(kind)) return false;
+  const dm = ensureDailyMissions(state, user);
+  if (dm[kind]) return false;
+  dm[kind] = true;
+  return true;
+}
+
+const DAILY_MISSION_REWARDS = Object.freeze({
+  trade: { label: '백당·홍차 첫 거래', silver: 150, fame: 10, ap: 0 },
+  op: { label: '부두 이동·구역 작전', silver: 150, fame: 15, ap: 0 },
+  chat: { label: '부두 무전·RP 첫 인사', silver: 120, fame: 8, ap: 1 },
+});
+
+export function claimDailyMission(state, user, kind) {
+  if (!DAILY_MISSION_REWARDS[kind]) return { ok: false, error: '알 수 없는 일일 지령입니다.' };
+  const dm = ensureDailyMissions(state, user);
+  if (!dm[kind]) return { ok: false, error: '아직 달성하지 못한 지령입니다.' };
+  if (dm.claimed[kind]) return { ok: false, error: '이미 수령한 지령 보상입니다.' };
+
+  const rw = DAILY_MISSION_REWARDS[kind];
+  dm.claimed[kind] = true;
+  user.season.silver += rw.silver;
+  user.season.fame += rw.fame;
+  if (rw.ap > 0) user.season.ap = Math.min(GAME_META.maxAp + 4, (user.season.ap || 0) + rw.ap);
+
+  let bonusNote = '';
+  if (dm.claimed.trade && dm.claimed.op && dm.claimed.chat && !dm.allBonusClaimed) {
+    dm.allBonusClaimed = true;
+    user.season.silver += 200;
+    bonusNote = ' · 🎉 오늘의 3종 지령 올클리어 보너스 +200냥!';
+  }
+  return {
+    ok: true,
+    message: `📋 [${rw.label}] 수령 완료! 은화 +${rw.silver}냥${rw.fame ? ` · 명성 +${rw.fame}` : ''}${rw.ap ? ` · AP +${rw.ap}` : ''}${bonusNote}`,
+  };
+}
+
 export function startTravel(state, user, { districtId }) {
   syncUserAp(user);
   if (user.season.detainedUntil > Date.now()) {
@@ -612,6 +666,7 @@ export function startTravel(state, user, { districtId }) {
   const durationMs = 15_000;
   const lines = target.travelLines || ['젖은 골목을 걷고 있다. 네온 불빛이 빗물에 번진다.'];
   const line = lines[Math.floor(Math.random() * lines.length)];
+  markDailyMission(state, user, 'op');
   s.travel = {
     fromId,
     toId: districtId,
@@ -1030,6 +1085,7 @@ export function performMarketTrade(state, user, { action, commodityId, qty, cutW
     user.season.silver -= totalCost;
     user.season.inventory[commodityId] = prevQty + amount;
     state.stats.totalTrades += 1;
+    markDailyMission(state, user, 'trade');
     state.market.prices[commodityId] = clamp(price + Math.min(8, Math.ceil(amount / 4)), item.minPrice, item.maxPrice);
     return {
       ok: true,
@@ -1139,6 +1195,7 @@ export function performMarketTrade(state, user, { action, commodityId, qty, cutW
     user.season.fame += fameGain;
     if (sect.side === 'neutral') state.season.neutralTrades += 1;
     state.stats.totalTrades += 1;
+    markDailyMission(state, user, 'trade');
     state.market.prices[commodityId] = clamp(price - Math.min(8, Math.ceil(amount / 4)), item.minPrice, item.maxPrice);
 
     const profitTxt = realProfit >= 0 ? `순이익 +${realProfit.toLocaleString()}냥` : `손실 ${realProfit.toLocaleString()}냥`;
@@ -1339,6 +1396,7 @@ export function performDistrictAction(state, user, { districtId, action }) {
   user.career.totalDistrictOps += 1;
 
   if (action === 'search') {
+    markDailyMission(state, user, 'op');
     // 비밀 장부 / 원당 수색 (중립 길드도 자유롭게 수행 가능)
     const intelChance = 0.28 + (sect.intelBonus || 0) + (scenario.id === 'chairmans_will' ? 0.1 : 0);
     if (Math.random() < intelChance) {
@@ -1353,6 +1411,7 @@ export function performDistrictAction(state, user, { districtId, action }) {
   }
 
   if (action === 'tipoff') {
+    markDailyMission(state, user, 'op');
     // 세관 밀고 — 해당 구역에 단속 경보 발령 + 적 점령도 약화
     dist.customsAlert = true;
     const hit = Math.round(10 * phaseMult * (1 + (sect.intelBonus || 0)));
@@ -1370,6 +1429,7 @@ export function performDistrictAction(state, user, { districtId, action }) {
   }
 
   // 세력 확장(attack) / 구역 방어(defend)
+  markDailyMission(state, user, 'op');
   const targetSide = sect.side === 'neutral' ? (dist.baekScore <= dist.heukScore ? 'baek' : 'heuk') : sect.side;
   let power = randInt(10, 16) * phaseMult * (sect.influenceMult || 1);
   if (action === 'attack') power *= (sect.attackMult || 1);
@@ -1892,6 +1952,7 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
       bloodBrotherName: user.season.bloodBrotherId ? (state.users[user.season.bloodBrotherId]?.displayName || '') : '',
       betrayerMark: Boolean(user.season.betrayerMark),
       customsImmunityUntil: user.season.customsImmunityUntil || 0,
+      dailyMissions: ensureDailyMissions(state, user),
       myBid: state.noir?.auction?.bids?.[user.id]?.amount || 0,
       myPawnLoans: (state.noir?.pawnLoans || []).filter((l) => l.userId === user.id),
       incomingOaths: (state.noir?.oathRequests || []).filter((r) => r.toId === user.id),
@@ -1964,8 +2025,100 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
   return payload;
 }
 
-/** 온디맨드 공유 카드 데이터 (card.get RPC 전용 — WS 기본 패킷에서 분리!) */
-export function buildShareCardData(state, user, articleId) {
+/** 온디맨드 공유 카드 데이터 (card.get RPC 전용 — 호외 / 유치장 머그샷 / 백약의원 입원 / 비무 승전보) */
+export function buildShareCardData(state, user, rawOpts = null) {
+  const opts = typeof rawOpts === 'string' ? { articleId: rawOpts, mode: 'news' } : (rawOpts || {});
+  const mode = opts.mode || 'news';
+  const scenario = getCurrentScenario(state);
+  const mySect = user ? SECT_MAP[user.season.sectId] : null;
+  const userName = user?.displayName || '제0부두 밀수꾼';
+  const photo = user?.avatarVersion ? `/api/avatar/${user.id}?v=${user.avatarVersion}` : null;
+  const baseDate = `제${state.season.number}시즌 ${state.season.day}일차 · ${scenario.name}`;
+  const sidebar = state.news.slice(0, 2).map((n) => ({
+    title: n.headline.slice(0, 20),
+    text: (n.subhead || n.body || '').slice(0, 56),
+  }));
+
+  if (mode === 'mugshot') {
+    const bail = Number(user?.season?.bailAmount || 350).toLocaleString();
+    const headline = `${userName}, "제과용 설탕입니다!" 우기다 1시간 유치장 수감`;
+    return {
+      templateId: 'newspaper',
+      tweetText: `🚨 [선문야사: 흑야 IF] "${headline}"\n보석금 ${bail}냥만 누가 좀 보태주세요... #선문야사IF #백당전선`,
+      data: {
+        paper: '제0부두 세관 머그샷',
+        edition: '拘禁',
+        date: baseDate,
+        issue: `수감번호 S${state.season.number}-${state.season.day}`,
+        headline,
+        subhead: `소속: ${mySect ? `${mySect.noirName} (${mySect.name})` : '미확인'} · 보석금 ${bail}냥 책정`,
+        body: user?.season?.detainReason || '부두 불시검문에서 주어 없는 흰 가루(설탕?)를 소지한 채 "카스텔라용 설탕입니다!"라고 끝까지 주장하다 실제 시간 1시간 세관 유치장에 연행되었다.',
+        quote: '단맛에 기분이 좋아지는 것 같은데… 정말 단맛 때문일까요? 일단 풀어주세요!',
+        quoteBy: `${userName} (세관 유치장 3번방)`,
+        photo,
+        photoName: `${userName} · 수감 중`,
+        photoCaption: `보석금 ${bail}냥 · 동문 구출 대기`,
+        sidebar,
+        footer: '#선문야사IF #백당전선 #설탕유치장',
+      },
+    };
+  }
+
+  if (mode === 'hospital') {
+    const headline = `${userName}, 부두 1:1 비무서 피떡 되어 백약의원 긴급 후송`;
+    return {
+      templateId: 'newspaper',
+      tweetText: `🏥 [선문야사: 흑야 IF] "${headline}"\n백약곡 의원님 살려주세요... #선문야사IF #백당전선`,
+      data: {
+        paper: '백약의원 응급진단서',
+        edition: '重傷',
+        date: baseDate,
+        issue: `병상 S${state.season.number}-${state.season.day}`,
+        headline,
+        subhead: `담당: 백약곡 뒷골목 약사 · 절대 안정 및 청심탕 투여 권고`,
+        body: user?.season?.hospitalReason || '심야 부두 1:1 3합 비무에서 처참히 패배하여 만신창이가 된 채 백약의원 응급실로 실려 왔다. 회복까지 상당한 시간이 소요될 전망이다.',
+        quote: '크흑… 다음엔 꼭 3합 초식 맞춰서 두 배로 갚아주마…',
+        quoteBy: `${userName} (백약의원 입원실)`,
+        photo,
+        photoName: `${userName} · 입원 중`,
+        photoCaption: `${mySect ? `${mySect.noirName} · ` : ''}백약곡 치료 대기`,
+        sidebar,
+        footer: '#선문야사IF #백당전선 #백약의원',
+      },
+    };
+  }
+
+  if (mode === 'duel') {
+    const summary = opts.summary || {};
+    const won = Boolean(summary.won);
+    const opponent = cleanText(summary.opponentName || '상대 조직원', 20);
+    const headline = won
+      ? `${userName}, 부두 1:1 비무서 ${opponent} 피떡 제압 — 백약의원 직행!`
+      : `${userName}, ${opponent}과의 1:1 비무 혈투 끝 백약의원 후송`;
+    const body = cleanText(summary.message || '심야 부두 한복판에서 3합 무공 비무가 벌어지며 일대가 아수라장이 되었다.', 180);
+    return {
+      templateId: 'newspaper',
+      tweetText: `⚔️ [선문야사: 흑야 IF] ${headline}\n#선문야사IF #백당전선`,
+      data: {
+        paper: '선문야사 흑야판 · 비무속보',
+        edition: won ? '完勝' : '血鬪',
+        date: baseDate,
+        issue: `비무록 S${state.season.number}-${state.season.day}`,
+        headline,
+        subhead: `${userName} (${mySect?.name || '강호'}) VS ${opponent} · 1:1 3합 결투`,
+        body,
+        quote: won ? '제0부두에서 설탕(?)을 들려면 이 정도 무공은 갖춰야지.' : '오늘 진 빚은 백약의원 퇴원하자마자 이자 쳐서 갚는다.',
+        quoteBy: userName,
+        photo,
+        photoName: userName,
+        photoCaption: `${mySect ? `${mySect.noirName} · ` : ''}${won ? '비무 승전보' : '설욕 예고'}`,
+        sidebar,
+        footer: '#선문야사IF #백당전선 #부두비무',
+      },
+    };
+  }
+
+  const articleId = opts.articleId || null;
   const art =
     (articleId && state.news.find((n) => n.id === articleId)) ||
     state.news[0] || {
@@ -1976,31 +2129,23 @@ export function buildShareCardData(state, user, articleId) {
       quoteBy: '백율석 (화후각)',
     };
 
-  const scenario = getCurrentScenario(state);
-  const sidebar = state.news
-    .filter((n) => n.id !== art.id)
-    .slice(0, 2)
-    .map((n) => ({
-      title: n.headline.slice(0, 20),
-      text: (n.subhead || n.body || '').slice(0, 56),
-    }));
-
   return {
     templateId: 'newspaper',
+    tweetText: `📰 [선문야사: 흑야판] "${art.headline}"\n#선문야사IF #백당전선`,
     data: {
       paper: '선문야사 흑야판',
       edition: art.category === '특종' ? '特種' : '號外',
-      date: `제${state.season.number}시즌 ${state.season.day}일차 · ${scenario.name}`,
+      date: baseDate,
       issue: `제${state.season.number}-${state.season.day}호`,
       headline: art.headline,
       subhead: art.subhead,
       body: art.body,
       quote: art.quote || '오늘 밤 제0부두에 안개가 짙습니다.',
       quoteBy: art.quoteBy || art.authorName || '편집국',
-      photo: user?.avatarVersion ? `/api/avatar/${user.id}?v=${user.avatarVersion}` : null,
+      photo,
       photoName: user?.displayName || art.authorName || '흑야판',
       photoCaption: user
-        ? `${SECT_MAP[user.season.sectId]?.noirName || ''} · ${user.displayName}`
+        ? `${mySect?.noirName || ''} · ${user.displayName}`
         : '《선문야사: 흑야 IF》 공식 호외',
       sidebar,
       footer: '#선문야사IF #백당전선',

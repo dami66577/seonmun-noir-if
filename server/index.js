@@ -46,6 +46,8 @@ import {
   useGearItem,
   performDistrictAction,
   startTravel,
+  markDailyMission,
+  claimDailyMission,
   payBail,
   rescueDetainee,
   tickMarketPrices,
@@ -550,10 +552,10 @@ export function createNoirServer(options = {}) {
         return reply({ ok: true, isGm: false });
       }
 
-      // 6. 온디맨드 공유 카드 데이터 (비로그인도 호외 카드 생성 가능)
+      // 6. 온디맨드 공유 카드 데이터 (호외 / 유치장 머그샷 / 백약의원 입원 / 비무 승전보)
       if (type === 'card.get') {
         const user = meta.userId ? state.users[meta.userId] : null;
-        const card = buildShareCardData(state, user, payload.articleId);
+        const card = buildShareCardData(state, user, payload);
         return reply({ ok: true, card });
       }
 
@@ -793,9 +795,17 @@ export function createNoirServer(options = {}) {
         return reply(res);
       }
 
+      if (type === 'mission.claim') {
+        const res = claimDailyMission(state, user, payload.kind);
+        if (!res.ok) return reply(res);
+        storage.scheduleSave();
+        sendStateToOne(ws);
+        return reply(res);
+      }
+
       if (type === 'chat.send') {
-        const text = String(payload.text || '').trim().slice(0, 240);
-        if (!text) return reply({ ok: false, error: '메시지를 입력해 주세요.' });
+        const rawText = String(payload.text || '').trim().slice(0, 240);
+        if (!rawText) return reply({ ok: false, error: '메시지를 입력해 주세요.' });
         const sect = SECT_MAP[user.season.sectId];
         const reqCh = String(payload.channel || 'all');
         let channel = 'all';
@@ -805,6 +815,24 @@ export function createNoirServer(options = {}) {
         else if (reqCh === 'rp_sect' && sect) channel = `rp_sect:${sect.id}`;
         else if (reqCh === 'rp_dist') channel = `rp_dist:${user.season.currentDistrictId || 'hwahu_bakery'}`;
 
+        // RP 극장 & 무전실 서버 권위 /주사위 판정 (/주사위 [최대치] [사유])
+        let text = rawText;
+        let isDice = false;
+        const diceMatch = /^\/(?:주사위|dice)(?:\s+(\d{1,4}))?(?:\s+(.+))?$/i.exec(rawText);
+        if (diceMatch) {
+          const sides = Math.max(2, Math.min(1000, Number(diceMatch[1] || 100)));
+          const reason = String(diceMatch[2] || '').trim().slice(0, 40);
+          const rolled = crypto.randomInt(1, sides + 1);
+          const crit =
+            sides >= 20 && rolled >= Math.ceil(sides * 0.95)
+              ? ' ✨ 대성공!'
+              : sides >= 20 && rolled <= Math.max(1, Math.floor(sides * 0.05))
+                ? ' 💥 대실패!'
+                : '';
+          text = `🎲 [${reason ? `${reason} · ` : ''}1d${sides} 판정] ${rolled} / ${sides}${crit}`;
+          isDice = true;
+        }
+
         const chatEntry = {
           id: `chat_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
           channel,
@@ -813,15 +841,18 @@ export function createNoirServer(options = {}) {
           sectId: user.season.sectId,
           districtId: user.season.currentDistrictId || 'hwahu_bakery',
           text,
+          isDice,
           createdAt: Date.now(),
           reports: [],
           hidden: false,
         };
         state.chat.push(chatEntry);
         if (state.chat.length > 240) state.chat.splice(0, state.chat.length - 240);
+        const missionNewlyDone = markDailyMission(state, user, 'chat');
         storage.scheduleSave();
         broadcastChatAppend(chatEntry);
-        return reply({ ok: true, channel });
+        if (missionNewlyDone) sendStateToOne(ws);
+        return reply({ ok: true, channel, isDice });
       }
 
       if (type === 'chat.report') {

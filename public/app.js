@@ -537,22 +537,40 @@ function initAuthForms() {
   $('#openSeasonSectBtn').addEventListener('click', () => switchTab('hall'));
 }
 
-/* ---------------- 호외 PNG 공유 카드 ---------------- */
-async function openShareCard(articleId = null) {
-  const res = await callRpc('card.get', { articleId });
-  if (!res.ok || !res.card) return toast(res.error || '호외 카드를 불러오지 못했습니다.', true);
+/* ---------------- 호외 · 머그샷 · 입원증 · 비무전보 PNG 공유 카드 ---------------- */
+async function openShareCard(opts = null) {
+  const payload = typeof opts === 'string' ? { articleId: opts, mode: 'news' } : (opts || {});
+  const res = await callRpc('card.get', payload);
+  if (!res.ok || !res.card) return toast(res.error || '공유 카드를 불러오지 못했습니다.', true);
   if (!shareCardDialog.open) shareCardDialog.showModal();
   const canvas = $('#shareCardCanvas');
   await renderCard(res.card.templateId, res.card.data, { size: 'landscape', canvas });
+  const prefix = payload.mode === 'mugshot' ? '머그샷' : payload.mode === 'hospital' ? '백약의원' : payload.mode === 'duel' ? '비무전보' : '흑야판';
   $('#downloadCardBtn').onclick = () => {
-    const name = suggestedFileName(res.card.templateId, { w: 1200, h: 675 }, `S${state?.season?.number || 1}_흑야판`);
+    const name = suggestedFileName(res.card.templateId, { w: 1200, h: 675 }, `S${state?.season?.number || 1}_${prefix}`);
     downloadCardPng(canvas, name);
-    toast('《흑야판》 호외 PNG를 저장했습니다.');
+    toast(`《선문야사: 흑야 IF》 ${prefix} PNG를 저장했습니다.`);
   };
   $('#copyCardBtn').onclick = async () => {
     const copied = await copyCardPngToClipboard(canvas);
-    toast(copied.ok ? '클립보드에 호외 이미지를 복사했습니다!' : copied.reason, !copied.ok);
+    toast(copied.ok ? '클립보드에 이미지를 복사했습니다! X/카톡에 바로 붙여넣어 보세요.' : copied.reason, !copied.ok);
   };
+  const tweetBtn = $('#tweetCardBtn');
+  if (tweetBtn) {
+    tweetBtn.onclick = () => {
+      const shareText = `${res.card.tweetText || `《선문야사: 흑야 IF》 ${res.card.data?.headline || ''}`}\n${location.origin}`;
+      const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
+      window.open(intentUrl, '_blank', 'noopener,noreferrer');
+      toast('X 공유 창을 열었습니다! PNG 저장/복사 후 이미지를 첨부해 보세요.');
+    };
+  }
+}
+
+/** 채팅·RP 지문 서식 안전 변환 (*지문* -> 기울임, XSS 차단) */
+function formatChatHtml(text, isDice = false) {
+  const safe = esc(text);
+  if (isDice) return `<strong>${safe}</strong>`;
+  return safe.replace(/\*([^*\n]{1,120})\*/g, '<em class="rp-action">$1</em>');
 }
 
 function compressAvatarFile(file) {
@@ -655,8 +673,21 @@ function openDuelModal(targetUserId) {
             </div>
           `).join('')}
         </div>
+        <div style="margin-top:10px;display:flex;justify-content:flex-end">
+          <button type="button" id="shareDuelCardBtn" class="btn-amber-sm">📸 비무 전보 카드 저장 · X 공유</button>
+        </div>
       </div>
     `;
+    resArea.querySelector('#shareDuelCardBtn')?.addEventListener('click', () => {
+      openShareCard({
+        mode: 'duel',
+        summary: {
+          won: r.attackerWon,
+          opponentName: r.defender.name,
+          message: res.message,
+        },
+      });
+    });
   });
 
   if (!duelDialog.open) duelDialog.showModal();
@@ -780,15 +811,15 @@ function renderChatDrawer() {
   box.innerHTML = list.slice(-40).map((m) => {
     const sect = getSect(m.sectId);
     return `
-      <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}">
+      <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}${m.isDice ? ' is-dice' : ''}">
         <div class="chat-meta">
           <span><strong>${esc(m.name)}</strong> ${sect ? `(${esc(sect.name)})` : ''}</span>
           <span>${fmtHHMM(m.createdAt)}</span>
         </div>
-        <div>${esc(m.text)}</div>
+        <div>${formatChatHtml(m.text, m.isDice)}</div>
       </div>
     `;
-  }).join('') || '<p class="muted-line">아직 메시지가 없습니다. 첫 대화를 남겨 보세요!</p>';
+  }).join('') || '<p class="muted-line">아직 메시지가 없습니다. *지문*이나 /주사위도 쓸 수 있어요!</p>';
   box.scrollTop = box.scrollHeight;
 }
 
@@ -855,6 +886,7 @@ function renderJailBannerHtml() {
         </div>
         <div class="trade-controls">
           <button type="button" id="payMyBailBtn" class="btn-amber-sm">보석금 ${bail.toLocaleString()}냥 즉시 석방</button>
+          <button type="button" id="shareMugshotBtn" class="btn-ghost-sm">📸 머그샷 카드</button>
           <button type="button" id="askRescueBtn" class="btn-ghost-sm">무전으로 구출 요청</button>
         </div>
       </div>
@@ -873,7 +905,33 @@ function renderJailBannerHtml() {
         <div class="trade-controls">
           ${tonics > 0 ? `<button type="button" id="useTonicFastBtn" class="btn-amber-sm">🍵 청심탕 복용 (${tonics}개)</button>` : ''}
           <button type="button" id="selfDischargeBtn" class="btn-ghost-sm">${isDoc ? '🩺 자가 무료 퇴원' : '긴급 특진 퇴원 (350냥)'}</button>
+          <button type="button" id="shareHospitalBtn" class="btn-ghost-sm">📸 입원증 카드</button>
           <button type="button" id="callBaekyakBtn" class="btn-ghost-sm">무전으로 백약곡 호출</button>
+        </div>
+      </div>
+    `;
+  }
+  // 오늘의 부두 밀수 지령 3종 (전부 수령 완료하면 깔끔하게 자동 숨김)
+  const dm = me.dailyMissions;
+  if (dm && !dm.allBonusClaimed) {
+    const items = [
+      { key: 'trade', label: '① 백당·홍차 거래', reward: '+150냥', tab: 'market', done: dm.trade, claimed: dm.claimed?.trade },
+      { key: 'op', label: '② 부두 이동·작전', reward: '+150냥', tab: 'harbor', done: dm.op, claimed: dm.claimed?.op },
+      { key: 'chat', label: '③ 무전·RP 인사', reward: '+120냥·AP+1', tab: 'chat', done: dm.chat, claimed: dm.claimed?.chat },
+    ];
+    const doneCnt = items.filter((i) => i.claimed).length;
+    html += `
+      <div class="mission-bar">
+        <div>
+          <strong style="font-size:13px">📋 오늘의 부두 지령 (${doneCnt}/3 · 올클리어 +200냥)</strong>
+        </div>
+        <div class="mission-chips">
+          ${items.map((it) => `
+            <button type="button" class="mission-chip${it.claimed ? ' is-claimed' : it.done ? ' is-ready' : ''}"
+              ${it.claimed ? 'disabled' : it.done ? `data-claim-mission="${it.key}"` : `data-goto-tab="${it.tab}"`}>
+              ${it.claimed ? '✅' : it.done ? '🎁 수령' : '○'} ${it.label} (${it.reward})
+            </button>
+          `).join('')}
         </div>
       </div>
     `;
@@ -886,6 +944,7 @@ function bindJailBannerEvents() {
     const res = await callRpc('bail.pay');
     toast(res.ok ? res.message : res.error, !res.ok);
   });
+  tabViewport.querySelector('#shareMugshotBtn')?.addEventListener('click', () => openShareCard({ mode: 'mugshot' }));
   tabViewport.querySelector('#askRescueBtn')?.addEventListener('click', () => switchTab('chat'));
   tabViewport.querySelector('#useTonicFastBtn')?.addEventListener('click', async () => {
     const res = await callRpc('item.use', { itemId: 'baekyak_tonic' });
@@ -895,7 +954,17 @@ function bindJailBannerEvents() {
     const res = await callRpc('clinic.heal', { mode: 'self_discharge' });
     toast(res.ok ? res.message : res.error, !res.ok);
   });
+  tabViewport.querySelector('#shareHospitalBtn')?.addEventListener('click', () => openShareCard({ mode: 'hospital' }));
   tabViewport.querySelector('#callBaekyakBtn')?.addEventListener('click', () => switchTab('chat'));
+  tabViewport.querySelectorAll('[data-claim-mission]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('mission.claim', { kind: btn.dataset.claimMission });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  tabViewport.querySelectorAll('[data-goto-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab));
+  });
 }
 
 function updateHarborPanels() {
@@ -1647,7 +1716,7 @@ function renderChatTab() {
             const sect = getSect(m.sectId);
             const canReport = me && m.userId !== 'system' && m.userId !== 'anonymous_payphone' && m.userId !== me.id;
             return `
-              <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}">
+              <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}${m.isDice ? ' is-dice' : ''}">
                 <div class="chat-meta">
                   <span><strong>${esc(m.name)}</strong> ${sect ? `(${esc(sect.name)})` : ''}</span>
                   <span>
@@ -1655,13 +1724,14 @@ function renderChatTab() {
                     ${canReport ? ` · <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-chat-report="${m.id}">신고</button> <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-user-block="${m.userId}">차단</button>` : ''}
                   </span>
                 </div>
-                <div>${esc(m.text)}</div>
+                <div>${formatChatHtml(m.text, m.isDice)}</div>
               </div>
             `;
-          }).join('') || `<p class="muted-line">[${isRp ? esc(rpLabelMap[rpSubChannel]) : '채널'}] 아직 대화가 없습니다. 첫 대사를 남겨 보세요!</p>`}
+          }).join('') || `<p class="muted-line">[${isRp ? esc(rpLabelMap[rpSubChannel]) : '채널'}] 아직 대화가 없습니다. *지문* 서식이나 /주사위 판정도 사용해 보세요!</p>`}
         </div>
         <form id="chatSendForm" class="chat-form">
-          <input type="text" name="text" required maxlength="240" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]}에 대사/지문 입력…` : '무전 내용을 입력하세요…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
+          <input type="text" name="text" required maxlength="240" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원…` : '무전 내용 입력 (/주사위 가능)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
+          <button type="button" id="chatDiceBtn" class="btn-ghost-sm" title="1~100 서버 주사위 굴리기" ${!me ? 'disabled' : ''}>🎲 주사위</button>
           <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
         </form>
       `}
@@ -1688,6 +1758,12 @@ function renderChatTab() {
       rpSubChannel = btn.dataset.rpSub;
       renderChatTab();
     });
+  });
+
+  tabViewport.querySelector('#chatDiceBtn')?.addEventListener('click', async () => {
+    const sendCh = chatChannel === 'rp' ? rpSubChannel : chatChannel;
+    const res = await callRpc('chat.send', { channel: sendCh, text: '/주사위' });
+    if (!res.ok) toast(res.error, true);
   });
 
   tabViewport.querySelector('#chatSendForm')?.addEventListener('submit', async (e) => {

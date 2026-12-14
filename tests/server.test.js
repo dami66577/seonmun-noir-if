@@ -473,6 +473,37 @@ test('선문야사 시즌 1 실시간 API 무가입 연동 로그인 및 전용 
     assert.ok(tickPacket, '시세 틱 시 풀 스냅샷 대신 market_tick 경량 델타가 전송되어야 함');
     assert.ok(tickPacket.market.prices.white_sugar > 0);
 
+    // 7. RP /주사위 서버 판정 + 오늘의 부두 지령 3종 수령 + 머그샷/입원증/비무전보 공유 카드 검증
+    const beforeDice = c.inbox.length;
+    const diceRes = await c.call('chat.send', { channel: 'rp_all', text: '/주사위 20 세관원 회피' });
+    assert.equal(diceRes.ok, true);
+    assert.equal(diceRes.isDice, true);
+    const dicePacket = c.inbox.slice(beforeDice).find((m) => m.type === 'chat_append' && m.msg?.isDice);
+    assert.ok(dicePacket);
+    assert.match(dicePacket.msg.text, /세관원 회피 · 1d20 판정/);
+
+    const buyForMission = await c.call('market.trade', { action: 'buy', commodityId: 'raw_sugar', qty: 1 });
+    assert.equal(buyForMission.ok, true);
+    const opForMission = await c.call('district.action', { districtId: 'hanbing', action: 'search' });
+    assert.equal(opForMission.ok, true);
+
+    const cl1 = await c.call('mission.claim', { kind: 'trade' });
+    const cl2 = await c.call('mission.claim', { kind: 'op' });
+    const cl3 = await c.call('mission.claim', { kind: 'chat' });
+    assert.equal(cl1.ok, true);
+    assert.equal(cl2.ok, true);
+    assert.equal(cl3.ok, true);
+    assert.match(cl3.message, /올클리어 보너스/);
+
+    const mugCard = await c.call('card.get', { mode: 'mugshot' });
+    assert.equal(mugCard.ok, true);
+    assert.equal(mugCard.card.data.paper, '제0부두 세관 머그샷');
+    assert.match(mugCard.card.tweetText, /#선문야사IF/);
+
+    const duelCard = await c.call('card.get', { mode: 'duel', summary: { won: true, opponentName: '혈련객', message: '3합 완승' } });
+    assert.equal(duelCard.ok, true);
+    assert.equal(duelCard.card.data.edition, '完勝');
+
     c.ws.close();
   } finally {
     await srv.close();
