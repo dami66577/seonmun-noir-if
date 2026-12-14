@@ -1,0 +1,1874 @@
+/**
+ * 선문야사: 흑야 IF — 오리지널 심야 항만 관제 클라이언트
+ * - 인터랙티브 SVG 야간 항구 해도 + 플립보드 전광판 + 선문 출정 통행패 + 백당 3단계 파이프라인
+ * - WS 지수 백오프 + 랜덤 지터 재연결, document.hidden 시 절전, 활성 탭 1개만 렌더링
+ */
+import { renderCard, downloadCardPng, copyCardPngToClipboard, suggestedFileName } from '/vendor/share_card/index.js';
+import { mountLineChart } from '/vendor/ui_kit/lineChart.js';
+import { mountHarborMap } from './harborMap.js';
+import { createGmController } from './gm.js';
+import {
+  renderSyndicateTab,
+  renderAuctionCardHtml,
+  bindAuctionEvents,
+  renderPawnshopHtml,
+  bindPawnshopEvents,
+  renderPayphoneHtml,
+  bindPayphoneEvents,
+} from './noirTabs.js';
+
+const STORAGE_TOKEN_KEY = 'seonmun_noir_token';
+const STORAGE_GM_KEY = 'seonmun_noir_gm_key';
+const STORAGE_WORK_KEY = 'seonmun_noir_work_mode';
+
+let ws = null;
+let reconnectAttempt = 0;
+let reconnectTimer = null;
+let clockTimer = null;
+let reqSeq = 1;
+const pendingReqs = new Map();
+
+let catalog = null;
+let state = null;
+let activeTab = 'harbor';
+let selectedDistrictId = 'hanbing';
+let chatChannel = 'all'; // all | side | rp | dm
+let rpSubChannel = 'rp_all'; // rp_all | rp_dist | rp_side | rp_sect
+let pendingRender = false;
+let logoTapCount = 0;
+let logoTapTimer = null;
+let autoPromptedInvite = false;
+let travelSyncSentFor = 0;
+let harborMapCtrl = null;
+let stockChartCtrl = null;
+let lastRenderedTab = null;
+let drawerChannel = 'all';
+let drawerRpSub = 'rp_all';
+let lastSeenChatCount = 0;
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+const tabViewport = $('#tabViewport');
+const authDialog = $('#authDialog');
+const gmAuthDialog = $('#gmAuthDialog');
+const gmDialog = $('#gmDialog');
+const ticketDialog = $('#ticketDialog');
+const shareCardDialog = $('#shareCardDialog');
+const duelDialog = $('#duelDialog');
+
+function esc(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function fmtHHMM(ts = Date.now()) {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function toast(text, isError = false) {
+  const stack = $('#toastStack');
+  const el = document.createElement('div');
+  el.className = `toast${isError ? ' is-error' : ''}`;
+  el.textContent = text;
+  stack.appendChild(el);
+  setTimeout(() => el.remove(), 3600);
+}
+
+function getSect(id) {
+  return catalog?.sects?.find((s) => s.id === id) || null;
+}
+
+function getDistrict(id) {
+  return catalog?.districts?.find((d) => d.id === id) || catalog?.districts?.[0] || null;
+}
+
+function callRpc(type, payload = {}) {
+  return new Promise((resolve) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      resolve({ ok: false, error: '항만 무전 연결 중입니다. 잠시 후 다시 시도해 주세요.' });
+      return;
+    }
+    const reqId = `r_${reqSeq++}`;
+    const timer = setTimeout(() => {
+      pendingReqs.delete(reqId);
+      resolve({ ok: false, error: '응답 시간이 초과되었습니다.' });
+    }, 10_000);
+    pendingReqs.set(reqId, (res) => {
+      clearTimeout(timer);
+      resolve(res);
+    });
+    ws.send(JSON.stringify({ type, reqId, ...payload }));
+  });
+}
+
+const gmController = createGmController({
+  callRpc,
+  toast,
+  gmDialog,
+  gmBody: $('#gmBody'),
+  gmTicketTabBadge: $('#gmTicketTabBadge'),
+});
+
+/* ---------------- Modern Web Guidance: light-dismiss fallback & dark mode ---------------- */
+function initDialogs() {
+  document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+    btn.addEventListener('click', () => btn.closest('dialog')?.close());
+  });
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e, dlg) => {
+      const r = dlg.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dlg of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dlg.addEventListener('pointerdown', (e) => { pressedOutside = outside(e, dlg); });
+      dlg.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e, dlg)) dlg.close(); });
+    }
+  }
+}
+
+function initThemeAndWorkMode() {
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  $('#themeToggleBtn').addEventListener('click', () => {
+    const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const stored = localStorage.getItem('color-scheme');
+    const currentlyDark = stored ? stored === 'dark' : meta.content === 'dark' || sysDark;
+    const target = currentlyDark ? 'light' : 'dark';
+    localStorage.setItem('color-scheme', target);
+    meta.content = target;
+    toast(target === 'dark' ? '심야 항만 다크 모드로 전환했습니다.' : '활판 신문지 라이트 모드로 전환했습니다.');
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'color-scheme') {
+      meta.content = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'dark';
+    }
+  });
+
+  const workBtn = $('#workModeBtn');
+  const applyWork = (on) => {
+    document.documentElement.dataset.workMode = on ? '1' : '0';
+    workBtn.classList.toggle('is-on', on);
+  };
+  applyWork(localStorage.getItem(STORAGE_WORK_KEY) === '1');
+  workBtn.addEventListener('click', () => {
+    const next = document.documentElement.dataset.workMode !== '1';
+    localStorage.setItem(STORAGE_WORK_KEY, next ? '1' : '0');
+    applyWork(next);
+    toast(next ? '회사 웹 모드(물류 장부 위장) ON' : '야간 항만 모드 복귀');
+  });
+}
+
+/* ---------------- 시계 & 이동 카운트다운 ---------------- */
+function fmtMMSS(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function tickClockAndTravel() {
+  if (document.hidden) return;
+  const now = Date.now();
+  const el = $('#headerClock');
+  if (el) el.textContent = fmtHHMM(now);
+
+  const tr = state?.me?.travel;
+  if (tr) {
+    const remainSec = Math.max(0, Math.ceil((tr.arriveAt - now) / 1000));
+    const v = $('#voyageCountdown');
+    if (v) v.textContent = remainSec > 0 ? `${remainSec}초 후 입항` : '입항 확인 중…';
+    if (remainSec <= 0 && travelSyncSentFor !== tr.arriveAt) {
+      travelSyncSentFor = tr.arriveAt;
+      callRpc('travel.sync');
+    }
+  }
+
+  const jailUntil = state?.me?.detainedUntil || 0;
+  const jailEl = $('#myJailCountdown');
+  if (jailEl && jailUntil > now) {
+    jailEl.textContent = fmtMMSS(jailUntil - now);
+  }
+
+  const hospUntil = state?.me?.hospitalUntil || 0;
+  const hospEl = $('#myHospCountdown');
+  if (hospEl && hospUntil > now) {
+    hospEl.textContent = fmtMMSS(hospUntil - now);
+  }
+}
+
+function startClock() {
+  if (clockTimer) return;
+  tickClockAndTravel();
+  clockTimer = setInterval(tickClockAndTravel, 1000);
+}
+
+/* ---------------- WebSocket ---------------- */
+function connectWs() {
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  $('#wsStatusText').textContent = '항만 무전 연결 중…';
+  const socket = new WebSocket(`${proto}//${location.host}/ws`);
+  ws = socket;
+
+  socket.addEventListener('open', async () => {
+    reconnectAttempt = 0;
+    $('#wsStatusText').textContent = '항만 무전 실시간 연결됨';
+    const token = localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+    const adminKey = localStorage.getItem(STORAGE_GM_KEY) || '';
+    const hello = await callRpc('auth.hello', { token, adminKey });
+    if (token && !hello.authed) localStorage.removeItem(STORAGE_TOKEN_KEY);
+    if (adminKey && !hello.isGm) localStorage.removeItem(STORAGE_GM_KEY);
+
+    // 본편(시즌1/시즌2) 1클릭 SSO 점프 토큰(?sso=...) 자동 무가입 로그인
+    const ssoToken = new URLSearchParams(location.search).get('sso');
+    if (ssoToken) {
+      history.replaceState({}, '', location.pathname);
+      const ssoRes = await callRpc('auth.sso', { ssoToken });
+      if (ssoRes.ok && ssoRes.token) {
+        localStorage.setItem(STORAGE_TOKEN_KEY, ssoRes.token);
+        toast('🏮 선문야사 본편 연동으로 자동 입장했습니다!');
+      } else {
+        toast(ssoRes.error || 'SSO 자동 입장 실패', true);
+      }
+    }
+    checkUrlGmEntry();
+  });
+
+  socket.addEventListener('message', (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+
+    if (msg.type === 'connected') {
+      catalog = msg.catalog;
+      state = msg.state;
+      populateSectSelects();
+      scheduleRender();
+      maybeOpenInviteModal();
+      return;
+    }
+    if (msg.type === 'presence') {
+      if (state) state.online = msg.online;
+      $('#presencePill').textContent = `접속 ${msg.online}`;
+      return;
+    }
+    if (msg.type === 'chat_append' && msg.msg) {
+      if (state) {
+        if (!Array.isArray(state.chat)) state.chat = [];
+        if (!state.chat.some((c) => c.id === msg.msg.id)) {
+          state.chat.push(msg.msg);
+          if (state.chat.length > 240) state.chat.splice(0, state.chat.length - 240);
+        }
+        // 지도/차트 재렌더 없이 채팅 영역만 초경량 부분 갱신!
+        if (!document.hidden) {
+          renderChatDrawer();
+          if (activeTab === 'chat') renderChatTab();
+        } else {
+          pendingRender = true;
+        }
+      }
+      return;
+    }
+    if (msg.type === 'market_tick' && msg.market) {
+      if (state) {
+        state.market = msg.market;
+        if (msg.serverNow) state.serverNow = msg.serverNow;
+        if (!document.hidden) {
+          renderHeaderAndTicker();
+          if (activeTab === 'market') renderMarketTab();
+          else if (activeTab === 'harbor' && harborMapCtrl) {
+            harborMapCtrl.update({ state, selectedDistrictId, isIso: mapIsoMode });
+          }
+        } else {
+          pendingRender = true;
+        }
+      }
+      return;
+    }
+    if (msg.type === 'state') {
+      state = msg.state;
+      scheduleRender();
+      maybeOpenInviteModal();
+      return;
+    }
+    if (msg.type === 'reply' && msg.reqId && pendingReqs.has(msg.reqId)) {
+      const fn = pendingReqs.get(msg.reqId);
+      pendingReqs.delete(msg.reqId);
+      fn(msg);
+      return;
+    }
+    if (msg.type === 'toast') toast(msg.text, msg.level === 'error');
+  });
+
+  socket.addEventListener('close', () => {
+    ws = null;
+    for (const [, fn] of pendingReqs) fn({ ok: false, error: '연결이 끊어졌습니다.' });
+    pendingReqs.clear();
+    if (document.hidden) {
+      $('#wsStatusText').textContent = '백그라운드 절전 중';
+      return;
+    }
+    scheduleReconnect();
+  });
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  const base = Math.min(25_000, 1000 * Math.pow(1.7, reconnectAttempt));
+  const jitter = Math.random() * 700;
+  reconnectAttempt += 1;
+  $('#wsStatusText').textContent = `재연결 대기 (${Math.round((base + jitter) / 1000)}초)…`;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (!document.hidden) connectWs();
+  }, base + jitter);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    if (!ws || ws.readyState === WebSocket.CLOSED) connectWs();
+    tickClockAndTravel();
+    if (pendingRender) {
+      pendingRender = false;
+      renderAll();
+    }
+  }
+});
+
+function scheduleRender() {
+  if (document.hidden) {
+    pendingRender = true;
+    return;
+  }
+  renderAll();
+}
+
+function maybeOpenInviteModal() {
+  if (autoPromptedInvite || !state) return;
+  const hasSavedToken = Boolean(localStorage.getItem(STORAGE_TOKEN_KEY));
+  if (state.config?.inviteOnly && !state.me && !hasSavedToken && !authDialog.open) {
+    autoPromptedInvite = true;
+    openAuthModal('register');
+  }
+}
+
+/* ---------------- GM 비밀 진입 ---------------- */
+function openGmEntry() {
+  if (state?.isGm) gmController.open();
+  else {
+    $('#gmAuthError').classList.add('hidden');
+    if (!gmAuthDialog.open) gmAuthDialog.showModal();
+  }
+}
+
+function checkUrlGmEntry() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('gm') === '1') {
+    history.replaceState({}, '', location.pathname);
+    openGmEntry();
+  }
+}
+
+function initSecretGmTriggers() {
+  $('#brandLogoBtn').addEventListener('click', () => {
+    logoTapCount += 1;
+    clearTimeout(logoTapTimer);
+    if (logoTapCount >= 5) {
+      logoTapCount = 0;
+      openGmEntry();
+      return;
+    }
+    logoTapTimer = setTimeout(() => { logoTapCount = 0; }, 1600);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'G' || e.key === 'g')) {
+      e.preventDefault();
+      openGmEntry();
+    }
+  });
+
+  $('#gmOpenBtn').addEventListener('click', async () => {
+    if (!state?.isGm && catalog && !catalog.isPublicServer) {
+      // 로컬 개발 서버에서는 1클릭 즉시 GM 관제센터 오픈
+      await callRpc('gm.auth', { adminKey: 'local-dev' });
+    }
+    if (state?.isGm || (catalog && !catalog.isPublicServer)) gmController.open();
+    else openGmEntry();
+  });
+  $('#gmLogoutBtn').addEventListener('click', async () => {
+    localStorage.removeItem(STORAGE_GM_KEY);
+    await callRpc('gm.logout');
+    gmDialog.close();
+    toast('운영자 권한을 잠갔습니다.');
+  });
+
+  $('#gmAuthForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const key = String(new FormData(form).get('adminKey') || '').trim();
+    const res = await callRpc('gm.auth', { adminKey: key });
+    if (!res.ok) {
+      $('#gmAuthError').textContent = res.error || '인증 실패';
+      $('#gmAuthError').classList.remove('hidden');
+      return;
+    }
+    localStorage.setItem(STORAGE_GM_KEY, key);
+    gmAuthDialog.close();
+    form?.reset();
+    toast('운영 관제센터 인증 완료!');
+    gmController.open();
+  });
+}
+
+/* ---------------- 인증 모달 ---------------- */
+function populateSectSelects() {
+  if (!catalog) return;
+  const groups = [
+    { side: 'baek', label: '백도 연합 (5대 명문 상회)' },
+    { side: 'heuk', label: '흑도 연합 (3대 뒷골목 방파)' },
+    { side: 'neutral', label: '중립 4대 불가침 길드' },
+  ];
+  const optsHtml = groups
+    .map((g) => {
+      const items = catalog.sects
+        .filter((s) => s.side === g.side)
+        .map((s) => `<option value="${s.id}">${s.name} · ${s.noirName} (${s.perk})</option>`)
+        .join('');
+      return `<optgroup label="${g.label}">${items}</optgroup>`;
+    })
+    .join('');
+
+  $('#registerSectSelect').innerHTML = optsHtml;
+  $('#legacySectSelect').innerHTML = `<option value="">선택 안 함</option>${optsHtml}`;
+}
+
+function openAuthModal(mode = 'login') {
+  const s1Only = Boolean(state?.config?.s1Only);
+  const isReg = !s1Only && mode === 'register';
+  $('#authModeTabs')?.classList.toggle('hidden', s1Only);
+  $('#s1AuthBanner')?.classList.toggle('hidden', !s1Only);
+  $('#loginForm').classList.toggle('hidden', isReg);
+  $('#registerForm').classList.toggle('hidden', !isReg);
+  const submitBtn = $('#loginSubmitBtn');
+  if (submitBtn) submitBtn.textContent = s1Only ? '🏮 시즌 1 계정으로 바로 입장' : '로그인하고 항만 입장';
+  $$('[data-auth-mode]').forEach((b) => b.classList.toggle('is-active', b.dataset.authMode === (isReg ? 'register' : 'login')));
+  $('#inviteFieldWrap').classList.toggle('hidden', !state?.config?.inviteOnly);
+  $('#loginError').classList.add('hidden');
+  $('#registerError').classList.add('hidden');
+  if (!authDialog.open) authDialog.showModal();
+}
+
+function initAuthForms() {
+  $$('[data-auth-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => openAuthModal(btn.dataset.authMode));
+  });
+
+  $('#authBtn').addEventListener('click', () => {
+    if (state?.me) switchTab('hall');
+    else if (state?.config?.s1Only) openAuthModal('login');
+    else openAuthModal(state?.config?.inviteOnly ? 'register' : 'login');
+  });
+
+  $('#loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('auth.login', { username: fd.get('username'), password: fd.get('password') });
+    if (!res.ok) {
+      $('#loginError').textContent = res.error;
+      $('#loginError').classList.remove('hidden');
+      return;
+    }
+    localStorage.setItem(STORAGE_TOKEN_KEY, res.token);
+    authDialog.close();
+    form?.reset();
+    toast(res.provisionedFromS1 ? '🏮 선문야사 시즌 1 동문 확인 완료! 기존 도호·선문으로 즉시 합류했습니다.' : '제0부두에 입항했습니다.');
+  });
+
+  $('#registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('auth.register', {
+      inviteCode: fd.get('inviteCode'),
+      username: fd.get('username'),
+      displayName: fd.get('displayName'),
+      password: fd.get('password'),
+      sectId: fd.get('sectId'),
+      legacyS1Name: fd.get('legacyS1Name'),
+      legacyS1SectId: fd.get('legacyS1SectId'),
+    });
+    if (!res.ok) {
+      $('#registerError').textContent = res.error;
+      $('#registerError').classList.remove('hidden');
+      return;
+    }
+    localStorage.setItem(STORAGE_TOKEN_KEY, res.token);
+    authDialog.close();
+    form?.reset();
+    toast('가입 완료! 백당전선에 합류했습니다.');
+  });
+
+  $('#ticketBtn').addEventListener('click', () => {
+    if (!ticketDialog.open) ticketDialog.showModal();
+  });
+
+  $('#ticketForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('ticket.submit', {
+      category: fd.get('category'),
+      title: fd.get('title'),
+      body: fd.get('body'),
+    });
+    if (!res.ok) return toast(res.error, true);
+    ticketDialog.close();
+    form?.reset();
+    toast(res.message);
+  });
+
+  $('#openSeasonSectBtn').addEventListener('click', () => switchTab('hall'));
+}
+
+/* ---------------- 호외 PNG 공유 카드 ---------------- */
+async function openShareCard(articleId = null) {
+  const res = await callRpc('card.get', { articleId });
+  if (!res.ok || !res.card) return toast(res.error || '호외 카드를 불러오지 못했습니다.', true);
+  if (!shareCardDialog.open) shareCardDialog.showModal();
+  const canvas = $('#shareCardCanvas');
+  await renderCard(res.card.templateId, res.card.data, { size: 'landscape', canvas });
+  $('#downloadCardBtn').onclick = () => {
+    const name = suggestedFileName(res.card.templateId, { w: 1200, h: 675 }, `S${state?.season?.number || 1}_흑야판`);
+    downloadCardPng(canvas, name);
+    toast('《흑야판》 호외 PNG를 저장했습니다.');
+  };
+  $('#copyCardBtn').onclick = async () => {
+    const copied = await copyCardPngToClipboard(canvas);
+    toast(copied.ok ? '클립보드에 호외 이미지를 복사했습니다!' : copied.reason, !copied.ok);
+  };
+}
+
+function compressAvatarFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('파일을 읽을 수 없습니다.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('이미지 형식이 올바르지 않습니다.'));
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = 192;
+        cv.height = 192;
+        const ctx = cv.getContext('2d');
+        const side = Math.min(img.width, img.height);
+        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 192, 192);
+        resolve(cv.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ---------------- 1:1 뒷골목 3합 비무 강탈전 모달 ---------------- */
+function openDuelModal(targetUserId) {
+  if (!state?.me || !catalog) return openAuthModal('login');
+  const target = (state.roster || []).find((u) => u.id === targetUserId);
+  if (!target) return toast('결투 대상을 찾을 수 없습니다.', true);
+  const me = state.me;
+  const mySig = catalog.sectDuelSigs?.[me.sectId] || '선문 비기';
+  const tactics = catalog.duelTactics || [];
+  const moves = catalog.duelMoves || [];
+  const saved = me.duelLoadout || { tactic: 'rush', slots: ['strike', 'sig', 'guard'] };
+
+  const moveOpts = (selected) =>
+    moves
+      .map((m) => `<option value="${m.id}" ${selected === m.id ? 'selected' : ''}>${m.id === 'sig' ? `★ ${mySig}` : m.name} — ${m.desc}</option>`)
+      .join('');
+
+  const body = $('#duelDialogBody');
+  body.innerHTML = `
+    <div class="pipe-row" style="padding:12px 14px">
+      <span><strong>${esc(me.displayName)}</strong> (${esc(me.sectName)})</span>
+      <strong style="color:var(--amber)">⚔️ VS ⚔️</strong>
+      <span><strong>${esc(target.displayName)}</strong> (${esc(target.sectName)})</span>
+    </div>
+    <p class="muted-line" style="margin:0">
+      본편 비무처럼 <strong>작전 1개 + 3합 초식</strong>을 조합해 1:1로 붙습니다!
+      이기면 상대의 <strong>흰 가루(설탕?)·밀크티·은화</strong>를 물리적으로 빼앗고, 지면 합의금 100냥을 뜯기고 입원합니다. (선문 비기는 3합 중 1회 적용)
+    </p>
+    <form id="duelLaunchForm" class="stack-form">
+      <label class="field">
+        <span>작전 선택 (상성 우세 시 위력 +22%)</span>
+        <select name="tactic">
+          ${tactics.map((t) => `<option value="${t.id}" ${saved.tactic === t.id ? 'selected' : ''}>${esc(t.name)} — ${esc(t.desc)}</option>`).join('')}
+        </select>
+      </label>
+      <div class="field-row" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <label class="field"><span>1합 초식</span><select name="slot0">${moveOpts(saved.slots?.[0] || 'strike')}</select></label>
+        <label class="field"><span>2합 초식</span><select name="slot1">${moveOpts(saved.slots?.[1] || 'sig')}</select></label>
+        <label class="field"><span>3합 초식</span><select name="slot2">${moveOpts(saved.slots?.[2] || 'guard')}</select></label>
+      </div>
+      <button type="submit" class="btn-amber full">⚔️ 1:1 비무 강탈 개시! (AP 2 소모)</button>
+    </form>
+    <div id="duelResultArea"></div>
+  `;
+
+  body.querySelector('#duelLaunchForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const res = await callRpc('rob.player', {
+      targetUserId,
+      tactic: fd.get('tactic'),
+      slots: [fd.get('slot0'), fd.get('slot1'), fd.get('slot2')],
+    });
+    toast(res.ok ? res.message : res.error, !res.ok || !res.success);
+    if (!res.ok || !res.duelReport) return;
+
+    const r = res.duelReport;
+    const resArea = body.querySelector('#duelResultArea');
+    resArea.innerHTML = `
+      <div class="panel" style="background:var(--surface-2);margin-top:6px">
+        <div class="section-head">
+          <h3>${r.attackerWon ? `🏆 비무 승리! 전리품 [${esc(r.lootDesc)}] 강탈!` : '💥 비무 패배 — 상대 역공에 밀려 후퇴!'}</h3>
+          <span class="muted-line">${esc(r.tacticEdge)}</span>
+        </div>
+        <div class="pipe-row" style="margin-bottom:8px">
+          <span>${esc(r.attacker.name)} (${esc(r.attacker.tactic)})${r.attacker.kitUsed ? ' 🛡️호신구' : ''} — 기혈 <strong>${r.attacker.endHp}/${r.attacker.maxHp}</strong></span>
+          <span>${esc(r.defender.name)} (${esc(r.defender.tactic)})${r.defender.kitUsed ? ' 🛡️호신구' : ''} — 기혈 <strong>${r.defender.endHp}/${r.defender.maxHp}</strong></span>
+        </div>
+        <div class="commodity-list">
+          ${r.rounds.map((rd) => `
+            <div class="chat-msg">
+              <strong>${rd.round}합</strong> ·
+              <span>${esc(r.attacker.name)}의 <strong>${esc(rd.atkMove)}</strong> (${rd.dmgToDef} 피해${rd.atkCrit ? ' 🔥치명!' : ''})</span>
+              ↔
+              <span>${esc(r.defender.name)}의 <strong>${esc(rd.defMove)}</strong> (${rd.dmgToAtk} 반격${rd.defCrit ? ' 🔥치명!' : ''})</span>
+              <span class="muted-line" style="display:block;font-size:12px">남은 기혈: ${rd.atkHp} vs ${rd.defHp}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  });
+
+  if (!duelDialog.open) duelDialog.showModal();
+}
+
+/* ---------------- 탭 전환 & 플립보드 헤더 렌더 ---------------- */
+function switchTab(tab, opts = {}) {
+  activeTab = tab;
+  if (opts.chatChannel) chatChannel = opts.chatChannel;
+  $$('[data-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
+  if (tab === 'chat' && chatChannel === 'dm' && state?.me?.unreadDms > 0) {
+    callRpc('dm.markRead');
+  }
+  renderActiveTab();
+}
+
+function renderHeaderAndTicker() {
+  if (!state || !catalog) return;
+  const s = state.season;
+  const m = state.market;
+  const customsDist = getDistrict(m?.customsDistrictId);
+  const sugarPrice = m?.prices?.white_sugar || 310;
+  const sugarDelta = m?.trends?.white_sugar || 0;
+
+  $('#presencePill').textContent = `접속 ${state.online ?? 0}`;
+  $('#seasonMiniLabel').textContent = `제${s.number}시즌 · ${s.day}/${s.totalDays}일차`;
+
+  $('#tkSeason').textContent = `S${s.number} ${s.day}/${s.totalDays}일차 · ${s.phase?.label?.split('·')[1]?.trim() || '진행 중'}`;
+  $('#tkSugar').textContent = `${sugarPrice.toLocaleString()}냥 (${sugarDelta >= 0 ? `+${sugarDelta}` : sugarDelta})`;
+  $('#tkCustoms').textContent = customsDist?.shortName || '한빙부두';
+  $('#tkFaction').textContent = `백도 ${s.baekDistricts} : 흑도 ${s.heukDistricts}`;
+  $('#tkWeather').textContent = state.weather?.label || '비 · 그칠 기미 없음';
+
+  const banner = $('#urgentBanner');
+  if (state.config?.bannerNotice) {
+    $('#urgentBannerText').textContent = state.config.bannerNotice;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+  $('#seasonChoiceBanner').classList.toggle('hidden', !state.me?.needsSectChoice);
+
+  const gmBtn = $('#gmOpenBtn');
+  // 공개 서버(ADMIN_KEY 설정)에서는 일반 유저에게 완전 숨김, 로컬 개발 모드에서는 편의를 위해 노출
+  const showGmBtn = Boolean(state.isGm || (catalog && !catalog.isPublicServer));
+  gmBtn.classList.toggle('hidden', !showGmBtn);
+  const unread = state.unreadTickets || 0;
+  $('#gmUnreadBadge').textContent = String(unread);
+  $('#gmUnreadBadge').classList.toggle('hidden', unread === 0);
+
+  $('#authBtn').textContent = state.me ? state.me.displayName : (state.config?.s1Only ? '시즌 1 로그인' : '입장 · 로그인');
+}
+
+function destroyTabControllers() {
+  if (harborMapCtrl) {
+    harborMapCtrl.destroy();
+    harborMapCtrl = null;
+  }
+  if (stockChartCtrl) {
+    stockChartCtrl.destroy();
+    stockChartCtrl = null;
+  }
+}
+
+function renderActiveTab() {
+  if (!state || !catalog) return;
+  if (lastRenderedTab !== activeTab) {
+    destroyTabControllers();
+    lastRenderedTab = activeTab;
+  }
+  if (activeTab === 'harbor') renderHarborTab();
+  else if (activeTab === 'market') renderMarketTab();
+  else if (activeTab === 'orders') renderOrdersTab();
+  else if (activeTab === 'syndicate') renderSyndicateTab(tabViewport, { state, catalog, callRpc, toast, openDuelModal });
+  else if (activeTab === 'news') renderNewsTab();
+  else if (activeTab === 'chat') renderChatTab();
+  else if (activeTab === 'hall') renderHallTab();
+}
+
+function filterMessagesFor(baseChannel, rpSub) {
+  const me = state?.me;
+  const mySide = me?.side || 'baek';
+  const mySectId = me?.sectId || '';
+  const myDistId = me?.currentDistrictId || 'hwahu_bakery';
+  return (state?.chat || []).filter((m) => {
+    if (baseChannel === 'all') return m.channel === 'all';
+    if (baseChannel === 'side') return m.channel === mySide;
+    if (baseChannel === 'rp') {
+      if (rpSub === 'rp_all') return m.channel === 'rp_all' || m.channel === 'rp';
+      if (rpSub === 'rp_dist') return m.channel === `rp_dist:${myDistId}`;
+      if (rpSub === 'rp_side') return m.channel === `rp_side:${mySide}`;
+      if (rpSub === 'rp_sect') return m.channel === `rp_sect:${mySectId}`;
+    }
+    return false;
+  });
+}
+
+function renderChatDrawer() {
+  if (!state) return;
+  const drawer = $('#liveChatDrawer');
+  const badge = $('#liveChatUnread');
+  const allCount = (state.chat || []).length;
+  if (drawer.classList.contains('hidden')) {
+    if (allCount > lastSeenChatCount && lastSeenChatCount > 0) {
+      badge.textContent = String(Math.min(99, allCount - lastSeenChatCount));
+      badge.classList.remove('hidden');
+    } else if (lastSeenChatCount === 0) {
+      lastSeenChatCount = allCount;
+    }
+    return;
+  }
+  lastSeenChatCount = allCount;
+  badge.classList.add('hidden');
+  $$('[data-drawer-ch]').forEach((b) => b.classList.toggle('is-ch-active', b.dataset.drawerCh === drawerChannel));
+  const rpBar = $('#drawerRpBar');
+  rpBar.classList.toggle('hidden', drawerChannel !== 'rp');
+  $$('[data-drawer-rp]').forEach((b) => b.classList.toggle('is-active', b.dataset.drawerRp === drawerRpSub));
+
+  const list = filterMessagesFor(drawerChannel, drawerRpSub);
+  const box = $('#liveChatMessages');
+  box.innerHTML = list.slice(-40).map((m) => {
+    const sect = getSect(m.sectId);
+    return `
+      <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}">
+        <div class="chat-meta">
+          <span><strong>${esc(m.name)}</strong> ${sect ? `(${esc(sect.name)})` : ''}</span>
+          <span>${fmtHHMM(m.createdAt)}</span>
+        </div>
+        <div>${esc(m.text)}</div>
+      </div>
+    `;
+  }).join('') || '<p class="muted-line">아직 메시지가 없습니다. 첫 대화를 남겨 보세요!</p>';
+  box.scrollTop = box.scrollHeight;
+}
+
+function initLiveChatDrawer() {
+  const fab = $('#liveChatFab');
+  const drawer = $('#liveChatDrawer');
+  const toggle = (forceOpen) => {
+    const open = typeof forceOpen === 'boolean' ? forceOpen : drawer.classList.contains('hidden');
+    drawer.classList.toggle('hidden', !open);
+    fab.setAttribute('aria-expanded', String(open));
+    if (open) renderChatDrawer();
+  };
+  fab.addEventListener('click', () => toggle());
+  $('#closeChatDrawerBtn').addEventListener('click', () => toggle(false));
+  $$('[data-drawer-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      drawerChannel = btn.dataset.drawerCh;
+      renderChatDrawer();
+    });
+  });
+  $$('[data-drawer-rp]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      drawerRpSub = btn.dataset.drawerRp;
+      renderChatDrawer();
+    });
+  });
+  $('#liveChatForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    if (!state?.me) {
+      openAuthModal(state?.config?.s1Only ? 'login' : (state?.config?.inviteOnly ? 'register' : 'login'));
+      return;
+    }
+    const text = new FormData(form).get('text');
+    const sendCh = drawerChannel === 'rp' ? drawerRpSub : drawerChannel;
+    const res = await callRpc('chat.send', { channel: sendCh, text });
+    if (!res.ok) return toast(res.error, true);
+    form?.reset();
+  });
+}
+
+function renderAll() {
+  renderHeaderAndTicker();
+  renderActiveTab();
+  renderChatDrawer();
+}
+
+/* =====================================================================
+ * 탭 0 (메인): 2.5D 아이소메트릭 항구 도시 지도 (studio-vault tilemap_iso) + 유치장/보석 + 통행패
+ * ===================================================================== */
+function renderJailBannerHtml() {
+  const me = state?.me;
+  if (!me) return '';
+  const now = Date.now();
+  let html = '';
+  if (me.detainedUntil && me.detainedUntil > now) {
+    const leftStr = fmtMMSS(me.detainedUntil - now);
+    const bail = me.bailAmount || 450;
+    html += `
+      <div class="jail-banner" role="alert">
+        <div>
+          <strong>🚔 세관 유치장 수감 중 — 남은 시간 <span id="myJailCountdown">${leftStr}</span></strong>
+          <p class="muted-line" style="margin:2px 0 0">${esc(me.detainReason || '불시검문에 적발되어 실제 시간 1시간 수감되었습니다.')}</p>
+        </div>
+        <div class="trade-controls">
+          <button type="button" id="payMyBailBtn" class="btn-amber-sm">보석금 ${bail.toLocaleString()}냥 즉시 석방</button>
+          <button type="button" id="askRescueBtn" class="btn-ghost-sm">무전으로 구출 요청</button>
+        </div>
+      </div>
+    `;
+  }
+  if (me.hospitalUntil && me.hospitalUntil > now) {
+    const leftStr = fmtMMSS(me.hospitalUntil - now);
+    const tonics = me.gear?.baekyak_tonic || 0;
+    const isDoc = me.sectId === 'baekyak';
+    html += `
+      <div class="jail-banner" style="border-color:var(--amber);background:color-mix(in srgb, var(--amber) 12%, var(--surface))" role="alert">
+        <div>
+          <strong style="color:var(--amber)">🏥 백약의원 중환자실 입원 중 — 남은 시간 <span id="myHospCountdown">${leftStr}</span></strong>
+          <p class="muted-line" style="margin:2px 0 0">${esc(me.hospitalReason || '1:1 비무에서 쓰러져 들것에 실려 왔습니다. 거래·이동 불가!')}</p>
+        </div>
+        <div class="trade-controls">
+          ${tonics > 0 ? `<button type="button" id="useTonicFastBtn" class="btn-amber-sm">🍵 청심탕 복용 (${tonics}개)</button>` : ''}
+          <button type="button" id="selfDischargeBtn" class="btn-ghost-sm">${isDoc ? '🩺 자가 무료 퇴원' : '긴급 특진 퇴원 (350냥)'}</button>
+          <button type="button" id="callBaekyakBtn" class="btn-ghost-sm">무전으로 백약곡 호출</button>
+        </div>
+      </div>
+    `;
+  }
+  return html;
+}
+
+function bindJailBannerEvents() {
+  tabViewport.querySelector('#payMyBailBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('bail.pay');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#askRescueBtn')?.addEventListener('click', () => switchTab('chat'));
+  tabViewport.querySelector('#useTonicFastBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('item.use', { itemId: 'baekyak_tonic' });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#selfDischargeBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('clinic.heal', { mode: 'self_discharge' });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#callBaekyakBtn')?.addEventListener('click', () => switchTab('chat'));
+}
+
+function updateHarborPanels() {
+  const s = state.season;
+  const me = state.me;
+  const sect = me ? getSect(me.sectId) : null;
+  const sel = getDistrict(selectedDistrictId);
+  const ds = state.districts[sel.id] || { owner: sel.defaultOwner, baekScore: 50, heukScore: 50 };
+  const total = Math.max(1, ds.baekScore + ds.heukScore);
+  const baekPct = Math.round((ds.baekScore / total) * 100);
+  const isHere = me && !me.travel && me.currentDistrictId === sel.id;
+  const isCustomsHere = ds.customsAlert || state.market?.customsDistrictId === sel.id;
+  const travel = me?.travel || null;
+  const remainSec = travel ? Math.max(0, Math.ceil((travel.arriveAt - Date.now()) / 1000)) : 0;
+
+  const jailSlot = tabViewport.querySelector('#harborJailSlot');
+  if (jailSlot) {
+    jailSlot.innerHTML = renderJailBannerHtml();
+    bindJailBannerEvents();
+  }
+
+  const titleEl = tabViewport.querySelector('#harborMapTitle');
+  if (titleEl) titleEl.textContent = `제${s.number}시즌 야간 항구 도시 지도 · ${s.scenario?.name || ''}`;
+
+  const briefEl = tabViewport.querySelector('#harborDistrictBrief');
+  const herePlayers = (state.roster || []).filter((u) => u.currentDistrictId === sel.id && u.id !== me?.id);
+  if (briefEl) {
+    briefEl.innerHTML = `
+      <div class="brief-info">
+        <strong>${esc(sel.name)}</strong>
+        <span class="muted-line" style="display:block;margin:2px 0">
+          ${esc(sel.specialty)}${sel.taxBonus ? ` · 일일 배당 ${sel.taxBonus}냥` : ''}
+          ${isCustomsHere ? ' · <span class="customs-flag">🚨 불시검문 경보 (위조 통행증 없으면 1시간 수감 주의!)</span>' : ''}
+        </span>
+        ${!sel.isSanctuary ? `
+          <div class="faction-bar"><div class="bar-baek" style="width:${baekPct}%"></div><div class="bar-heuk" style="width:${100 - baekPct}%"></div></div>
+        ` : '<small class="muted-line">백도도 흑도도 총을 뽑지 않는 중립 4길드 불가침 거리입니다.</small>'}
+        ${herePlayers.length ? `
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <small class="muted-line">이 구역 체류자:</small>
+            ${herePlayers.slice(0, 6).map((p) => `
+              <span class="flap-item" style="padding:2px 7px">
+                <strong>${esc(p.displayName)}</strong> (${esc(p.sectName)})
+                ${me && isHere && !sel.isSanctuary ? `<button type="button" class="btn-danger-sm" style="padding:1px 6px;font-size:11px;margin-left:4px" data-rob-id="${p.id}">🥊 강탈</button>` : ''}
+              </span>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+      <div class="brief-actions">
+        <button type="button" class="btn-ghost-sm" id="briefMoveBtn" ${!me || isHere ? 'disabled' : ''}>${isHere ? '현재 체류 중' : '이 부두로 이동 (15초)'}</button>
+        ${!sel.isSanctuary ? `
+          <button type="button" class="btn-amber-sm" data-dact="attack" ${!me ? 'disabled' : ''}>세력 확장 (2AP)</button>
+          <button type="button" class="btn-ghost-sm" data-dact="defend" ${!me ? 'disabled' : ''}>수성</button>
+          <button type="button" class="btn-danger-sm" data-dact="tipoff" ${!me ? 'disabled' : ''}>세관 밀고</button>
+        ` : `
+          <button type="button" class="btn-amber-sm" id="briefGoMarketBtn">정제·밀크티 공방</button>
+        `}
+        <button type="button" class="btn-ghost-sm" data-dact="search" ${!me ? 'disabled' : ''}>장부 수색</button>
+      </div>
+    `;
+    briefEl.querySelector('#briefMoveBtn')?.addEventListener('click', async () => {
+      const res = await callRpc('travel.start', { districtId: sel.id });
+      toast(res.ok ? res.message : res.error, !res.ok || res.detained);
+    });
+    briefEl.querySelectorAll('[data-dact]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await callRpc('district.action', { districtId: sel.id, action: btn.dataset.dact });
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+    briefEl.querySelectorAll('[data-rob-id]').forEach((btn) => {
+      btn.addEventListener('click', () => openDuelModal(btn.dataset.robId));
+    });
+    briefEl.querySelector('#briefGoMarketBtn')?.addEventListener('click', () => switchTab('market'));
+  }
+
+  const sideEl = tabViewport.querySelector('#harborSideStack');
+  const latestNews = state.news?.[0];
+  const detainees = state.detainees || [];
+  const patients = state.patients || [];
+  if (sideEl) {
+    sideEl.innerHTML = `
+      <article class="pass-card">
+        <div class="pass-head">
+          <span class="pass-title">선문 출정 통행패 · HARBOR PASS</span>
+          <span class="muted-line" style="margin:0">${esc(s.phase?.label || '')}</span>
+        </div>
+        ${me ? `
+          <div class="me-header">
+            <div class="avatar-circle" style="border-color:${sect?.color || 'var(--amber)'}">
+              ${me.avatarUrl ? `<img src="${esc(me.avatarUrl)}" alt="${esc(me.displayName)}">` : esc(sect?.mark || me.displayName[0])}
+            </div>
+            <div>
+              <strong>${esc(me.displayName)}</strong>
+              <span class="muted-line" style="display:block;margin:0">
+                ${esc(sect?.noirName || '')} (${esc(sect?.name || '')}) · ${esc(me.rankTitle)}
+                ${me.legacyS1Name ? ` · 🏮시즌1 ${esc(me.legacyS1Name)}` : ''}
+              </span>
+              <small class="muted-line">체류: <strong>${esc(getDistrict(me.currentDistrictId)?.shortName || '-')}</strong> · 위조 통행증 ${me.gear?.forged_pass || 0}장</small>
+            </div>
+          </div>
+          <div class="pass-stats">
+            <div class="pass-stat"><span>은화</span><strong>${me.silver.toLocaleString()}</strong></div>
+            <div class="pass-stat"><span>행동력</span><strong>${me.ap}/${me.maxAp}</strong></div>
+            <div class="pass-stat"><span>명성</span><strong>${me.fame}</strong></div>
+            <div class="pass-stat"><span>주의도</span><strong>${me.heat}%</strong></div>
+          </div>
+          ${travel ? `
+            <div class="voyage-bar">
+              <strong>⚓ 항로 이동 중 · ${esc(getDistrict(travel.fromId)?.shortName)} → ${esc(getDistrict(travel.toId)?.shortName)} (<span id="voyageCountdown">${remainSec}초 후 입항</span>)</strong>
+              <p class="voyage-line">${esc(travel.line)}</p>
+            </div>
+          ` : ''}
+        ` : `
+          <p class="muted-line" style="margin:0 0 10px">방문자 관전 중입니다. 12선문에 합류해 흰 가루(설탕?) 시세 투자와 항구 쟁탈전에 참전하세요.</p>
+          <button type="button" id="passJoinBtn" class="btn-amber full">승선 수속 · 가입 / 로그인</button>
+        `}
+      </article>
+
+      ${detainees.length ? `
+        <article class="dispatch-card" style="border-left-color:var(--seal)">
+          <div class="dispatch-head">
+            <strong>🚔 세관 유치장 수감자 (${detainees.length}명)</strong>
+            <span>보석 대납 구출 가능</span>
+          </div>
+          ${detainees.map((dt) => `
+            <div class="pipe-row">
+              <span><strong>${esc(dt.displayName)}</strong> (${esc(dt.sectName)}) · ${fmtMMSS(dt.detainedUntil - Date.now())} 남음</span>
+              ${me && me.id !== dt.userId
+                ? `<button type="button" class="btn-amber-sm" data-rescue-id="${dt.userId}">보석 ${dt.bailAmount}냥 구출</button>`
+                : `<small class="customs-flag">보석금 ${dt.bailAmount}냥</small>`}
+            </div>
+          `).join('')}
+        </article>
+      ` : ''}
+
+      ${patients.length ? `
+        <article class="dispatch-card" style="border-left-color:var(--jade)">
+          <div class="dispatch-head">
+            <strong>🏥 백약의원 입원 환자 (${patients.length}명)</strong>
+            <span>${me?.sectId === 'baekyak' ? '왕진 치료 +180냥·명성 35' : '백약곡 의원·청심탕 치료'}</span>
+          </div>
+          ${patients.map((pt) => `
+            <div class="pipe-row">
+              <span><strong>${esc(pt.displayName)}</strong> (${esc(pt.sectName)}) · ${fmtMMSS(pt.hospitalUntil - Date.now())} 남음</span>
+              ${me && me.id !== pt.userId
+                ? `<button type="button" class="btn-amber-sm" data-heal-id="${pt.userId}">${me.sectId === 'baekyak' ? '🩺 왕진 치료' : '🍵 청심탕 병문안'}</button>`
+                : '<small class="muted-line">치료 대기</small>'}
+            </div>
+          `).join('')}
+        </article>
+      ` : ''}
+
+      <article class="dispatch-card">
+        <div class="dispatch-head">
+          <strong>《선문야사: 흑야판》 최신 특보</strong>
+          <span>제${latestNews?.season || s.number}시즌 ${latestNews?.day || s.day}일차</span>
+        </div>
+        <h2>${esc(latestNews?.headline || '제0부두 백당선 입항 — 항구 전역 비상')}</h2>
+        <p class="muted-line" style="margin:0">${esc(latestNews?.subhead || latestNews?.body || '')}</p>
+        <div class="dispatch-actions">
+          <button type="button" id="goNewsBtn" class="btn-amber-sm">신문 전체 보기</button>
+          <button type="button" id="quickShareBtn" class="btn-ghost-sm">📰 호외 PNG 카드</button>
+          <button type="button" id="goDmBtn" class="btn-ghost-sm">1:1 밀담 (${me?.unreadDms || 0})</button>
+        </div>
+      </article>
+    `;
+    sideEl.querySelector('#passJoinBtn')?.addEventListener('click', () => openAuthModal(state.config?.inviteOnly ? 'register' : 'login'));
+    sideEl.querySelector('#goNewsBtn')?.addEventListener('click', () => switchTab('news'));
+    sideEl.querySelector('#quickShareBtn')?.addEventListener('click', () => openShareCard(latestNews?.id));
+    sideEl.querySelector('#goDmBtn')?.addEventListener('click', () => switchTab('chat', { chatChannel: 'dm' }));
+    sideEl.querySelectorAll('[data-rescue-id]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await callRpc('bail.rescue', { targetUserId: btn.dataset.rescueId });
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+    sideEl.querySelectorAll('[data-heal-id]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await callRpc('clinic.heal', { targetUserId: btn.dataset.healId });
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+  }
+
+  const trioEl = tabViewport.querySelector('#harborQuickTrio');
+  if (trioEl) {
+    const whitePrice = state.market?.prices?.white_sugar || 310;
+    const teaPrice = state.market?.prices?.black_tea || 230;
+    const milkPrice = state.market?.prices?.milk_tea_set || 660;
+    const recentChats = (state.chat || []).filter((c) => c.channel === 'all').slice(-3);
+    trioEl.innerHTML = `
+      <section class="trio-card">
+        <div class="section-head" style="margin:0">
+          <h3>📈 백당·홍차 주식판 시세</h3>
+          <button type="button" id="trioMarketBtn" class="btn-ghost-sm">차트·거래 ↗</button>
+        </div>
+        <div class="pipe-row"><span>주어 없는 흰 가루 (설탕?)</span><strong>${whitePrice}냥</strong></div>
+        <div class="pipe-row"><span>기문 밀수 홍차 (紅茶)</span><strong>${teaPrice}냥</strong></div>
+        <div class="pipe-row"><span>화후 특제 밀크티 상자</span><strong>${milkPrice}냥</strong></div>
+      </section>
+
+      <section class="trio-card">
+        <div class="section-head" style="margin:0">
+          <h3>🏮 중립 4대 불가침 길드</h3>
+          <button type="button" id="trioOrdersBtn" class="btn-ghost-sm">암시장 ↗</button>
+        </div>
+        <div class="pipe-row"><span>백약곡 · 정제소</span><small class="muted-line">원당→흰 가루 정제·치료</small></div>
+        <div class="pipe-row"><span>현천기문 · 천공각</span><small class="muted-line">시세 예고·위조 통행증</small></div>
+        <div class="pipe-row"><span>화후각 · 양과자점</span><small class="muted-line">홍차+설탕 밀크티 세탁</small></div>
+      </section>
+
+      <section class="trio-card">
+        <div class="section-head" style="margin:0">
+          <h3>📻 부두 실시간 무전</h3>
+          <button type="button" id="trioChatBtn" class="btn-ghost-sm">무전실 ↗</button>
+        </div>
+        ${recentChats.map((c) => `
+          <div class="pipe-row" style="align-items:flex-start;flex-direction:column;gap:2px">
+            <strong style="font-size:12px">${esc(c.name)}</strong>
+            <span class="muted-line" style="margin:0;font-size:12px">${esc(c.text.slice(0, 48))}${c.text.length > 48 ? '…' : ''}</span>
+          </div>
+        `).join('') || '<p class="muted-line">수신된 무전이 없습니다.</p>'}
+      </section>
+    `;
+    trioEl.querySelector('#trioMarketBtn')?.addEventListener('click', () => switchTab('market'));
+    trioEl.querySelector('#trioOrdersBtn')?.addEventListener('click', () => switchTab('orders'));
+    trioEl.querySelector('#trioChatBtn')?.addEventListener('click', () => switchTab('chat'));
+  }
+}
+
+function renderHarborTab() {
+  // 2.5D 캔버스가 이미 마운트돼 있으면 카메라 리셋 없이 상태/패널만 부드럽게 갱신!
+  if (harborMapCtrl && tabViewport.querySelector('#harborIsoCanvas')) {
+    harborMapCtrl.update({ state, selectedDistrictId });
+    updateHarborPanels();
+    return;
+  }
+
+  tabViewport.innerHTML = `
+    <div id="harborJailSlot"></div>
+    <div class="harbor-desk">
+      <div class="map-panel">
+        <div class="map-topbar">
+          <h1 id="harborMapTitle">야간 항구 도시 지도</h1>
+          <div class="map-legend">
+            <span class="dot-baek">● 백도</span>
+            <span class="dot-heuk">● 흑도</span>
+            <span class="dot-amber">● 분쟁/성지</span>
+          </div>
+        </div>
+        <div class="harbor-canvas-wrap">
+          <canvas id="harborIsoCanvas" class="harbor-canvas"></canvas>
+          <div class="map-float-controls">
+            <button type="button" id="mapProjBtn">2.5D 아이소</button>
+            <button type="button" id="mapZoomInBtn" aria-label="확대">＋</button>
+            <button type="button" id="mapZoomOutBtn" aria-label="축소">－</button>
+            <button type="button" id="mapResetBtn">중앙</button>
+          </div>
+        </div>
+        <div id="harborDistrictBrief" class="district-brief"></div>
+      </div>
+
+      <div id="harborSideStack" class="side-stack"></div>
+    </div>
+
+    <div id="harborQuickTrio" class="quick-trio"></div>
+  `;
+
+  const canvas = tabViewport.querySelector('#harborIsoCanvas');
+  harborMapCtrl = mountHarborMap(canvas, {
+    districts: catalog.districts,
+    onSelectDistrict(distId) {
+      selectedDistrictId = distId;
+      harborMapCtrl?.update({ state, selectedDistrictId });
+      updateHarborPanels();
+    },
+  });
+  harborMapCtrl.update({ state, selectedDistrictId });
+
+  tabViewport.querySelector('#mapProjBtn')?.addEventListener('click', (e) => {
+    const isIso = harborMapCtrl.toggleProjection();
+    e.currentTarget.textContent = isIso ? '2.5D 아이소' : '2D 탑다운';
+  });
+  tabViewport.querySelector('#mapZoomInBtn')?.addEventListener('click', () => harborMapCtrl.zoomBy(1.18));
+  tabViewport.querySelector('#mapZoomOutBtn')?.addEventListener('click', () => harborMapCtrl.zoomBy(0.84));
+  tabViewport.querySelector('#mapResetBtn')?.addEventListener('click', () => harborMapCtrl.resetView());
+
+  updateHarborPanels();
+}
+
+/* ---- 탭 1: 주식판 시세 차트 + 평단가·수익률 계산기 + 백당/홍차/밀크티 공방 ---- */
+function renderMarketTab() {
+  const me = state.me;
+  const m = state.market;
+  const history = m.history || [];
+  const customsDist = getDistrict(m.customsDistrictId);
+  const intel = state.intel;
+  const rumors = m.rumors || [];
+
+  const intelHtml = intel
+    ? `<div class="intel-callout">
+         <strong>🔮 현천정보국 기밀 전보 (제${intel.round}라운드 예고)</strong><br>
+         다음 불시검문 구역: <strong>${esc(getDistrict(intel.nextCustomsDistrictId)?.name || '-')}</strong><br>
+         시세 예고: ${catalog.commodities.map((c) => `${c.name.split(' ')[0]} <strong>${intel.nextForecast?.[c.id]?.label || '-'}</strong>`).join(' · ')}
+       </div>`
+    : `<p class="muted-line" style="margin-bottom:10px">현재 불시검문 구역: <strong class="customs-flag">${esc(customsDist?.name || '-')}</strong> · 시세는 45초마다 실시간 출렁입니다. 쌀 때 사서 묵혀뒀다 고점에 매도하세요!</p>`;
+
+  const commRows = catalog.commodities.map((c) => {
+    const price = m.prices[c.id] || c.basePrice;
+    const delta = m.trends[c.id] || 0;
+    const owned = me?.inventory?.[c.id] || 0;
+    const avgCost = me?.avgCosts?.[c.id] || 0;
+    const histPrices = history.map((h) => h.prices?.[c.id]).filter((v) => Number.isFinite(v));
+    const hi = histPrices.length ? Math.max(...histPrices) : c.maxPrice;
+    const lo = histPrices.length ? Math.min(...histPrices) : c.minPrice;
+    const posRatio = hi > lo ? (price - lo) / (hi - lo) : 0.5;
+    const signalHtml = posRatio <= 0.28
+      ? '<span class="signal-buy">저점 매집 기회 🟢</span>'
+      : posRatio >= 0.75
+        ? '<span class="signal-sell">고점 익절 구간 🔴</span>'
+        : '<span class="muted-line" style="font-size:11px">중립 구간</span>';
+
+    let pnlHtml = '';
+    if (owned > 0 && avgCost > 0) {
+      const diff = (price - avgCost) * owned;
+      const pct = ((price - avgCost) / avgCost) * 100;
+      const cls = diff >= 0 ? 'pnl-pos' : 'pnl-neg';
+      pnlHtml = `<span class="sub">내 평단 <strong>${avgCost.toLocaleString()}냥</strong> · 평가손익 <span class="${cls}">${diff >= 0 ? '+' : ''}${diff.toLocaleString()}냥 (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)</span></span>`;
+    }
+
+    const deltaHtml = delta > 0
+      ? `<span class="delta-up">▲ +${delta}</span>`
+      : delta < 0
+        ? `<span class="delta-down">▼ ${delta}</span>`
+        : `<span class="delta-flat">─ 0</span>`;
+    const canSalt = c.id === 'white_sugar' || c.id === 'raw_sugar';
+    return `
+      <div class="commodity-row">
+        <div class="commodity-info">
+          <strong>${esc(c.name)} (${esc(c.hanja)})</strong> ${signalHtml}
+          <span class="sub">${esc(c.desc)}</span>
+          <span class="sub">현재가 <strong class="price-tag">${price.toLocaleString()}냥</strong> ${deltaHtml} · 저가 ${lo} / 고가 ${hi} · 보유 <strong>${owned}개</strong></span>
+          ${pnlHtml}
+        </div>
+        <div class="trade-controls">
+          <input type="number" class="qty-input" data-qty="${c.id}" value="1" min="1" max="50" aria-label="${esc(c.name)} 수량">
+          <button type="button" class="btn-amber-sm" data-trade="buy" data-cid="${c.id}" ${!me ? 'disabled' : ''}>매입</button>
+          <button type="button" class="btn-ghost-sm" data-trade="sell" data-cid="${c.id}" ${!me || owned < 1 ? 'disabled' : ''}>매도</button>
+          ${owned >= 2 ? `<button type="button" class="btn-ghost-sm" data-sell-all="${c.id}">전량</button>` : ''}
+          ${canSalt ? `<button type="button" class="btn-danger-sm" data-trade="salt" data-cid="${c.id}" ${!me || owned < 1 ? 'disabled' : ''} title="성공 시 +35%, 들키면 흑야판 1면 망신 + 압수">소금 섞기</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const gearRows = catalog.gear.map((g) => {
+    const owned = me?.gear?.[g.id] || 0;
+    const maker = getSect(g.makerSect);
+    const isMine = me?.sectId === g.makerSect;
+    const cost = isMine ? Math.round(g.costSilver * 0.65) : Math.round(g.costSilver * 1.35);
+    const usable = g.id === 'hwahu_castella' || g.id === 'baekyak_tonic' || g.id === 'wiretap_report';
+    return `
+      <div class="commodity-row">
+        <div class="commodity-info">
+          <strong>${esc(g.name)}</strong> <span class="muted-line">(${esc(maker?.name || '')})</span>
+          <span class="sub">${esc(g.desc)}</span>
+          <span class="sub">보유 <strong>${owned}개</strong> · ${isMine ? '길드원 제작가' : '중립 주문가'} ${cost}냥</span>
+        </div>
+        <div class="trade-controls">
+          <button type="button" class="btn-ghost-sm" data-craft="${g.id}" ${!me ? 'disabled' : ''}>${isMine ? '제작' : '주문'}</button>
+          ${usable ? `<button type="button" class="btn-amber-sm" data-use="${g.id}" ${!me || owned < 1 ? 'disabled' : ''}>사용</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  tabViewport.innerHTML = `
+    ${renderJailBannerHtml()}
+    <div class="grid-2">
+      <div class="panel">
+        <div class="section-head">
+          <h2>📈 제0부두 백당·홍차 주식판</h2>
+          <span class="muted-line">${me ? `보유 은화 ${me.silver.toLocaleString()}냥 · AP ${me.ap}/${me.maxAp}` : `제${m.tick || 1}틱`}</span>
+        </div>
+        <div class="stock-chart-box">
+          <div id="stockChartMount"></div>
+        </div>
+        ${rumors.length ? `<div class="rumor-box"><strong>🗣️ 부두 찌라시 (70% 진짜 · 30% 거짓)</strong><br>${esc(rumors[0].text)}</div>` : ''}
+        ${intelHtml}
+        <div class="commodity-list">${commRows}</div>
+      </div>
+
+      <div class="panel">
+        <h2>중립 4길드 정제소 · 홍차 밀크티 공방</h2>
+        <p class="muted-line" style="margin-bottom:12px">싼 값에 원당·홍차를 묵혀뒀다가 가공·세탁하거나, 시세 차트 고점에 팔아 차익을 남기세요.</p>
+        <div class="commodity-list" style="margin-bottom:14px">
+          <div class="commodity-row">
+            <div class="commodity-info">
+              <strong>백약곡 정제 (원당 2 → 주어 없는 흰 가루?)</strong>
+              <span class="sub">백약곡 무료·2개 / 타 선문 의뢰비 80냥·1개 (AP 1)</span>
+            </div>
+            <button type="button" class="btn-amber-sm" data-guild="refine_sugar" ${!me ? 'disabled' : ''}>정제 실행</button>
+          </div>
+          <div class="commodity-row">
+            <div class="commodity-info">
+              <strong>화후각 각설탕 세탁 (흰 가루 1 → 각설탕함 1)</strong>
+              <span class="sub">화후각 무료 / 타 선문 의뢰비 70냥 · 단속 위험 감소 (AP 1)</span>
+            </div>
+            <button type="button" class="btn-amber-sm" data-guild="make_cube" ${!me ? 'disabled' : ''}>각설탕 포장</button>
+          </div>
+          <div class="commodity-row">
+            <div class="commodity-info">
+              <strong>🧋 화후 특제 밀크티 블렌딩 (흰 가루 1 + 기문 홍차 1)</strong>
+              <span class="sub">화후각 무료 / 타 선문 80냥 · 단속률 극소 · 초고가 명품 납품! (AP 1)</span>
+            </div>
+            <button type="button" class="btn-amber-sm" data-guild="blend_milktea" ${!me ? 'disabled' : ''}>밀크티 제조</button>
+          </div>
+          ${me?.sectId === 'baekyak' ? `
+            <div class="commodity-row">
+              <div class="commodity-info"><strong>백약의원 무료 자가 치료</strong><span class="sub">중상 즉시 해제 & 세관 주의도 -10</span></div>
+              <button type="button" class="btn-ghost-sm" data-guild="free_heal">치료</button>
+            </div>` : ''}
+        </div>
+        <h3>특수 장비 & 보급품</h3>
+        <div class="commodity-list">${gearRows}</div>
+        ${renderPawnshopHtml(state, catalog)}
+      </div>
+    </div>
+  `;
+
+  bindJailBannerEvents();
+  bindPawnshopEvents(tabViewport, { callRpc, toast });
+
+  // studio-vault seonmun_ui_kit lineChart 마운트
+  const chartEl = tabViewport.querySelector('#stockChartMount');
+  if (chartEl && history.length) {
+    const chartSeries = [
+      { id: 'white_sugar', label: '흰 가루(설탕?)', color: '#eab04d', area: true, values: history.map((h) => h.prices?.white_sugar ?? null) },
+      { id: 'black_tea', label: '기문 홍차', color: '#e06448', values: history.map((h) => h.prices?.black_tea ?? null) },
+      { id: 'milk_tea_set', label: '화후 밀크티', color: '#43c5b7', values: history.map((h) => h.prices?.milk_tea_set ?? null) },
+      { id: 'raw_sugar', label: '원당 포대', color: '#59b0e8', hidden: true, values: history.map((h) => h.prices?.raw_sugar ?? null) },
+      { id: 'sugar_cube', label: '각설탕함', color: '#a87ae8', hidden: true, values: history.map((h) => h.prices?.sugar_cube ?? null) },
+    ];
+    stockChartCtrl = mountLineChart(chartEl, {
+      title: '제0부두 백당·홍차 시세 추이',
+      series: chartSeries,
+      xLabels: history.map((h) => h.label || ''),
+      width: 560,
+      height: 190,
+      yMin: 0,
+      unit: '냥',
+    });
+  }
+
+  tabViewport.querySelectorAll('[data-trade]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cid = btn.dataset.cid;
+      const qty = Number(tabViewport.querySelector(`[data-qty="${cid}"]`)?.value || 1);
+      const act = btn.dataset.trade;
+      const res = await callRpc('market.trade', {
+        action: act === 'buy' ? 'buy' : 'sell',
+        commodityId: cid,
+        qty,
+        cutWithSalt: act === 'salt',
+      });
+      toast(res.ok ? res.message : res.error, !res.ok || res.caught);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-sell-all]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cid = btn.dataset.sellAll;
+      const owned = me?.inventory?.[cid] || 0;
+      if (owned < 1) return;
+      const res = await callRpc('market.trade', { action: 'sell', commodityId: cid, qty: Math.min(50, owned) });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-guild]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('guild.action', { action: btn.dataset.guild });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-craft]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('guild.action', { action: 'craft_gear', itemId: btn.dataset.craft });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-use]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('item.use', { itemId: btn.dataset.use });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+}
+
+/* ---- 탭 2: 암시장 직매 & 길드 의뢰 ---- */
+function renderOrdersTab() {
+  const me = state.me;
+  const allItems = [
+    ...catalog.commodities.map((c) => ({ id: c.id, label: `[물품] ${c.name}` })),
+    ...catalog.gear.map((g) => ({ id: g.id, label: `[장비] ${g.name}` })),
+  ];
+
+  const rows = (state.orders || []).map((o) => {
+    const isMine = me && o.sellerId === me.id;
+    const sect = getSect(o.sellerSect);
+    return `
+      <tr>
+        <td><strong>${o.kind === 'sell' ? '직매 판매' : '매입 의뢰'}</strong></td>
+        <td>${esc(o.itemName)} ×${o.qty}</td>
+        <td>${o.totalPrice.toLocaleString()}냥 <small class="muted-line">(개당 ${o.unitPrice})</small></td>
+        <td>${esc(o.sellerName)} <small class="muted-line">(${esc(sect?.name || '')})</small></td>
+        <td>
+          ${isMine
+            ? `<button type="button" class="btn-danger-sm" data-ord-cancel="${o.id}">취소</button>`
+            : `<button type="button" class="btn-amber-sm" data-ord-fill="${o.id}" ${!me ? 'disabled' : ''}>${o.kind === 'sell' ? '구매' : '납품'}</button>`}
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tabViewport.innerHTML = `
+    ${renderAuctionCardHtml(state)}
+    <div class="grid-2">
+      <div class="panel">
+        <h2>암시장 직매 · 길드 의뢰판</h2>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>구분</th><th>품목</th><th>총액</th><th>등록자</th><th>체결</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="5">등록된 거래가 없습니다. 첫 거래를 올려 보세요!</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>새 직매 · 의뢰 등록 (에스크로 안전 거래)</h2>
+        <form id="orderCreateForm" class="stack-form">
+          <label class="field">
+            <span>거래 유형</span>
+            <select name="kind">
+              <option value="sell">내 보유 물품 직매 등록 (판매)</option>
+              <option value="request">중립 길드·유저에게 매입 의뢰 (예치)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>품목</span>
+            <select name="itemId">
+              ${allItems.map((it) => `<option value="${it.id}">${esc(it.label)}</option>`).join('')}
+            </select>
+          </label>
+          <div class="field-row">
+            <label class="field"><span>수량 (1~20)</span><input type="number" name="qty" value="1" min="1" max="20"></label>
+            <label class="field"><span>개당 가격 (냥)</span><input type="number" name="price" value="280" min="20" max="50000"></label>
+          </div>
+          <button type="submit" class="btn-amber" ${!me ? 'disabled' : ''}>거래판에 올리기</button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  tabViewport.querySelector('#orderCreateForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const res = await callRpc('order.create', {
+      kind: fd.get('kind'),
+      itemId: fd.get('itemId'),
+      qty: Number(fd.get('qty')),
+      price: Number(fd.get('price')),
+    });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  bindAuctionEvents(tabViewport, { callRpc, toast });
+
+  tabViewport.querySelectorAll('[data-ord-fill]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('order.fulfill', { orderId: btn.dataset.ordFill });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-ord-cancel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('order.cancel', { orderId: btn.dataset.ordCancel });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+}
+
+/* ---- 탭 3: 《선문야사: 흑야판》 신문 & 특종 ---- */
+function renderNewsTab() {
+  const me = state.me;
+  const news = state.news || [];
+  const lead = news[0];
+  const rest = news.slice(1);
+
+  tabViewport.innerHTML = `
+    <div class="grid-2">
+      <div class="panel">
+        <div class="section-head">
+          <h2>《선문야사: 흑야판》 1면</h2>
+          <button type="button" id="openShareCardBtn" class="btn-amber-sm">📰 1면 호외 PNG 공유카드</button>
+        </div>
+        ${lead ? `
+          <article class="newspaper-lead">
+            <div class="paper-masthead">
+              <strong>선문야사 흑야판</strong>
+              <span>제${lead.season}시즌 ${lead.day}일차 · [${esc(lead.category)}]</span>
+            </div>
+            <h3>${esc(lead.headline)}</h3>
+            ${lead.subhead ? `<p class="muted-line" style="margin:0 0 10px">${esc(lead.subhead)}</p>` : ''}
+            <p>${esc(lead.body)}</p>
+            ${lead.quote ? `<blockquote class="newspaper-quote">“${esc(lead.quote)}” — ${esc(lead.quoteBy || lead.authorName)}</blockquote>` : ''}
+          </article>
+        ` : '<p class="muted-line">발행된 기사가 없습니다.</p>'}
+
+        <div class="news-feed">
+          ${rest.map((n) => `
+            <article class="news-item">
+              <div class="news-item-head">
+                <span>[${esc(n.category)}] 제${n.season}시즌 ${n.day}일차 · ${esc(n.authorName)}</span>
+                <button type="button" class="btn-ghost-sm" data-share-art="${n.id}">PNG 카드</button>
+              </div>
+              <strong style="display:block;margin:4px 0">${esc(n.headline)}</strong>
+              <p class="muted-line" style="margin:0">${esc(n.subhead || n.body)}</p>
+            </article>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>특종 폭로 & 여론전 (흑야판 제보)</h2>
+        <p class="muted-line" style="margin-bottom:12px">
+          비밀 장부 사본 1권 + AP 2로 1면 특종을 발행해 상대 진영 전체 구역 영향력을 -4 깎습니다.
+          (<strong>현천기문</strong>은 장부 없이 AP 2만으로 단독 특종 발행!)
+        </p>
+        <form id="intelPublishForm" class="stack-form">
+          <label class="field">
+            <span>1면 헤드라인 (4~52자)</span>
+            <input type="text" name="headline" required maxlength="52" placeholder="예: 적염부두 비밀장부 유출, 백당 시세 조작 정황 포착!">
+          </label>
+          <label class="field">
+            <span>한 줄 인용 대사 (선택)</span>
+            <input type="text" name="quote" maxlength="60" placeholder="예: 오늘 밤 제0부두의 진실을 공개합니다.">
+          </label>
+          <label class="field">
+            <span>여론 타격 대상 진영</span>
+            <select name="targetSide">
+              <option value="none">단순 특종 보도 (타격 없음)</option>
+              <option value="baek">백도 연합 전 구역 -4 타격</option>
+              <option value="heuk">흑도 연합 전 구역 -4 타격</option>
+            </select>
+          </label>
+          <button type="submit" class="btn-amber" ${!me ? 'disabled' : ''}>《흑야판》 1면 특종 발행</button>
+        </form>
+        ${renderPayphoneHtml(state)}
+      </div>
+    </div>
+  `;
+
+  bindPayphoneEvents(tabViewport, { callRpc, toast });
+
+  tabViewport.querySelector('#openShareCardBtn')?.addEventListener('click', () => openShareCard(lead?.id));
+  tabViewport.querySelectorAll('[data-share-art]').forEach((btn) => {
+    btn.addEventListener('click', () => openShareCard(btn.dataset.shareArt));
+  });
+
+  tabViewport.querySelector('#intelPublishForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('intel.publish', {
+      headline: fd.get('headline'),
+      quote: fd.get('quote'),
+      targetSide: fd.get('targetSide'),
+    });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+}
+
+/* ---- 탭 4: 부두 무전 · RP 4대 극장(부두전체/현재부두/진영/단체) · 1:1 밀담 ---- */
+function renderChatTab() {
+  const me = state.me;
+  const isDm = chatChannel === 'dm';
+  const isRp = chatChannel === 'rp';
+  const curDist = getDistrict(me?.currentDistrictId || 'hwahu_bakery');
+  const mySect = me ? getSect(me.sectId) : null;
+  const filtered = isDm ? [] : filterMessagesFor(chatChannel, rpSubChannel);
+
+  const rpLabelMap = {
+    rp_all: '부두전체 RP (항구 공용)',
+    rp_dist: `부두 현장 RP (${curDist?.shortName || '현재 위치'})`,
+    rp_side: `진영 RP (${mySect?.sideLabel || '소속 진영'})`,
+    rp_sect: `단체 RP (${mySect?.name || '소속 선문'})`,
+  };
+
+  tabViewport.innerHTML = `
+    <div class="panel">
+      <div class="section-head">
+        <h2>부두 무전실 · RP 극장 · 1:1 밀담</h2>
+        <div class="trade-controls">
+          <div class="segmented" style="margin:0">
+            <button type="button" class="seg-btn${chatChannel === 'all' ? ' is-active' : ''}" data-ch="all">부두 광장</button>
+            <button type="button" class="seg-btn${chatChannel === 'side' ? ' is-active' : ''}" data-ch="side">진영 무전</button>
+            <button type="button" class="seg-btn${chatChannel === 'rp' ? ' is-active' : ''}" data-ch="rp">🎭 RP 극장</button>
+            <button type="button" class="seg-btn${chatChannel === 'dm' ? ' is-active' : ''}" data-ch="dm">1:1 밀담 (${(state.dms || []).length})</button>
+          </div>
+          <button type="button" id="chatTicketBtn" class="btn-ghost-sm">📮 건의·신고함</button>
+        </div>
+      </div>
+
+      ${isRp ? `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <button type="button" class="rp-sub-btn${rpSubChannel === 'rp_all' ? ' is-active' : ''}" data-rp-sub="rp_all">부두전체 RP</button>
+          <button type="button" class="rp-sub-btn${rpSubChannel === 'rp_dist' ? ' is-active' : ''}" data-rp-sub="rp_dist">현재 부두 (${esc(curDist?.shortName || '-')})</button>
+          <button type="button" class="rp-sub-btn${rpSubChannel === 'rp_side' ? ' is-active' : ''}" data-rp-sub="rp_side">진영 RP (${esc(mySect?.sideLabel || '-')})</button>
+          <button type="button" class="rp-sub-btn${rpSubChannel === 'rp_sect' ? ' is-active' : ''}" data-rp-sub="rp_sect">단체 RP (${esc(mySect?.name || '선문')})</button>
+        </div>
+      ` : ''}
+
+      ${isDm ? `
+        <div class="chat-box" id="chatScrollBox">
+          ${(state.dms || []).map((d) => `
+            <div class="chat-msg${d.isGm ? ' is-system' : ''}">
+              <div class="chat-meta">
+                <strong>${esc(d.fromName)} → ${esc(d.toName)}</strong>
+                <span>${fmtHHMM(d.createdAt)}</span>
+              </div>
+              <div>${esc(d.text)}</div>
+            </div>
+          `).join('') || '<p class="muted-line">주고받은 1:1 밀담이 없습니다.</p>'}
+        </div>
+        <form id="dmSendForm" class="chat-form">
+          <input type="text" name="toUsername" required placeholder="상대 아이디 (@제외)" style="max-width:170px">
+          <input type="text" name="text" required maxlength="320" placeholder="당사자에게만 전달되는 1:1 비밀 밀담 입력">
+          <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>밀담 발송</button>
+        </form>
+      ` : `
+        <div class="chat-box" id="chatScrollBox">
+          ${filtered.map((m) => {
+            const sect = getSect(m.sectId);
+            const canReport = me && m.userId !== 'system' && m.userId !== 'anonymous_payphone' && m.userId !== me.id;
+            return `
+              <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}">
+                <div class="chat-meta">
+                  <span><strong>${esc(m.name)}</strong> ${sect ? `(${esc(sect.name)})` : ''}</span>
+                  <span>
+                    ${fmtHHMM(m.createdAt)}
+                    ${canReport ? ` · <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-chat-report="${m.id}">신고</button> <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-user-block="${m.userId}">차단</button>` : ''}
+                  </span>
+                </div>
+                <div>${esc(m.text)}</div>
+              </div>
+            `;
+          }).join('') || `<p class="muted-line">[${isRp ? esc(rpLabelMap[rpSubChannel]) : '채널'}] 아직 대화가 없습니다. 첫 대사를 남겨 보세요!</p>`}
+        </div>
+        <form id="chatSendForm" class="chat-form">
+          <input type="text" name="text" required maxlength="240" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]}에 대사/지문 입력…` : '무전 내용을 입력하세요…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
+          <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
+        </form>
+      `}
+    </div>
+  `;
+
+  const box = tabViewport.querySelector('#chatScrollBox');
+  if (box) box.scrollTop = box.scrollHeight;
+
+  tabViewport.querySelector('#chatTicketBtn')?.addEventListener('click', () => {
+    if (!ticketDialog.open) ticketDialog.showModal();
+  });
+
+  tabViewport.querySelectorAll('[data-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      chatChannel = btn.dataset.ch;
+      if (chatChannel === 'dm' && state?.me?.unreadDms > 0) callRpc('dm.markRead');
+      renderChatTab();
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-rp-sub]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      rpSubChannel = btn.dataset.rpSub;
+      renderChatTab();
+    });
+  });
+
+  tabViewport.querySelector('#chatSendForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const sendCh = chatChannel === 'rp' ? rpSubChannel : chatChannel;
+    const res = await callRpc('chat.send', { channel: sendCh, text: fd.get('text') });
+    if (!res.ok) return toast(res.error, true);
+    form?.reset();
+  });
+
+  tabViewport.querySelector('#dmSendForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('dm.send', { toUsername: fd.get('toUsername'), text: fd.get('text') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+
+  tabViewport.querySelectorAll('[data-chat-report]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('chat.report', { chatId: btn.dataset.chatReport });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-user-block]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('user.block', { targetUserId: btn.dataset.userBlock });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+}
+
+/* ---- 탭 5: 명부 · 시즌 계승 · 명예의 전당 ---- */
+function renderHallTab() {
+  const me = state.me;
+  const lb = state.leaderboard || [];
+  const hof = state.hallOfFame || [];
+  const canChangeSect = me && (me.needsSectChoice || state.season.day === 1);
+
+  const sectOptions = catalog.sects
+    .map((s) => `<option value="${s.id}" ${me?.sectId === s.id ? 'selected' : ''}>[${s.sideLabel}] ${s.name} · ${s.noirName}</option>`)
+    .join('');
+
+  tabViewport.innerHTML = `
+    <div class="grid-2">
+      <div class="panel">
+        <h2>내 구성원 명부 & 시즌 계승</h2>
+        ${me ? `
+          <form id="profileForm" class="stack-form">
+            <div class="me-header">
+              <div class="avatar-circle">
+                ${me.avatarUrl ? `<img src="${esc(me.avatarUrl)}" alt="${esc(me.displayName)}">` : esc(me.displayName[0])}
+              </div>
+              <div>
+                <label class="btn-ghost-sm" style="display:inline-block;cursor:pointer">
+                  초상화 업로드 (192px 자동 압축)
+                  <input type="file" id="avatarFileInput" accept="image/*" hidden>
+                </label>
+                <small class="hint" style="display:block;margin-top:4px">누적 참여 ${me.career?.seasonsPlayed || 1}시즌 · 누적 수익 ${(me.career?.totalProfit || 0).toLocaleString()}냥</small>
+              </div>
+            </div>
+            <div class="field-row">
+              <label class="field"><span>도호(활동명)</span><input type="text" name="displayName" value="${esc(me.displayName)}" maxlength="18"></label>
+              <label class="field">
+                <span>이번 시즌 선문 ${canChangeSect ? '(전향 가능!)' : '(차기 시즌 1일차 변경)'}</span>
+                <select name="sectId" ${canChangeSect ? '' : 'disabled'}>${sectOptions}</select>
+              </label>
+            </div>
+            <label class="field"><span>한 줄 소개 / 좌우명</span><input type="text" name="bio" value="${esc(me.bio || '')}" maxlength="90" placeholder="뒷골목에 남길 한마디"></label>
+            <div class="field-row">
+              <label class="field"><span>🏮 선문야사 시즌 1 동문 도호</span><input type="text" name="legacyS1Name" value="${esc(me.legacy?.s1Name || '')}" maxlength="18" placeholder="시즌1 활동명 연동"></label>
+              <label class="field">
+                <span>시즌 1 출신 선문</span>
+                <select name="legacyS1SectId">
+                  <option value="">선택 안 함</option>
+                  ${catalog.sects.map((s) => `<option value="${s.id}" ${me.legacy?.s1SectId === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+            <div>
+              <strong>영구 계승 훈장 (${me.medalsCount})</strong>
+              <p class="muted-line">${(me.medals || []).map((m) => `${m.icon} ${esc(m.label)}`).join(' · ') || '2주 시즌 결산 시 우승·MVP·백당왕 훈장이 영구 기록됩니다.'}</p>
+            </div>
+            <div class="trade-controls">
+              <button type="submit" class="btn-amber-sm">명부 저장 ${me.needsSectChoice ? '· 이번 시즌 출정 확정' : ''}</button>
+              <button type="button" id="logoutBtn" class="btn-danger-sm">로그아웃</button>
+            </div>
+          </form>
+        ` : `
+          <p class="muted-line">로그인하면 영구 계정·훈장·선문야사 시즌 1 동문 인장을 관리할 수 있습니다.</p>
+          <button type="button" id="hallLoginBtn" class="btn-amber-sm" style="margin-top:8px">로그인 / 가입</button>
+        `}
+      </div>
+
+      <div class="panel">
+        <h2>제${state.season.number}시즌 서열표 (명성 TOP 20)</h2>
+        <div class="table-wrap" style="margin-bottom:16px">
+          <table class="data-table">
+            <thead><tr><th>#</th><th>도호</th><th>선문</th><th>서열</th><th>명성</th></tr></thead>
+            <tbody>
+              ${lb.map((u, i) => `
+                <tr>
+                  <td>${i + 1}</td>
+                  <td><strong>${esc(u.displayName)}</strong>${u.legacyS1Name ? ' 🏮' : ''}</td>
+                  <td>${esc(u.sectName)}</td>
+                  <td>${esc(u.rankTitle)}</td>
+                  <td><strong>${u.fame.toLocaleString()}</strong></td>
+                </tr>
+              `).join('') || '<tr><td colspan="5">아직 참여자가 없습니다.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+
+        <h3>🏆 역대 2주 시즌 명예의 전당</h3>
+        <div class="news-feed">
+          ${hof.map((h) => `
+            <div class="news-item">
+              <strong>제${h.season}시즌 「${esc(h.scenarioName)}」 — ${esc(h.winnerLabel)} 승리 (${h.baekDistricts}:${h.heukDistricts})</strong>
+              <p class="muted-line" style="margin:4px 0 0">👑 MVP: ${esc(h.mvpName)} (${h.mvpFame}) · 🍬 백당왕: ${esc(h.tycoonName)} (${h.tycoonProfit.toLocaleString()}냥)</p>
+            </div>
+          `).join('') || '<p class="muted-line">제1시즌이 진행 중입니다. 14일차 청산의 밤에 첫 전당 기록이 새겨집니다.</p>'}
+        </div>
+      </div>
+    </div>
+  `;
+
+  tabViewport.querySelector('#hallLoginBtn')?.addEventListener('click', () => openAuthModal('login'));
+
+  tabViewport.querySelector('#profileForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const res = await callRpc('profile.update', {
+      displayName: fd.get('displayName'),
+      bio: fd.get('bio'),
+      sectId: fd.get('sectId') || me.sectId,
+      confirmSeasonSect: true,
+      legacyS1Name: fd.get('legacyS1Name'),
+      legacyS1SectId: fd.get('legacyS1SectId'),
+    });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+
+  tabViewport.querySelector('#avatarFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressAvatarFile(file);
+      const token = localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+      const resp = await fetch('/api/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, dataUrl }),
+      });
+      const json = await resp.json();
+      toast(json.ok ? '초상화를 갱신했습니다!' : json.error, !json.ok);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  tabViewport.querySelector('#logoutBtn')?.addEventListener('click', async () => {
+    const token = localStorage.getItem(STORAGE_TOKEN_KEY) || '';
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+    await callRpc('auth.logout', { token });
+    toast('로그아웃했습니다.');
+  });
+}
+
+/* ---------------- 초기화 ---------------- */
+$$('[data-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+initDialogs();
+initThemeAndWorkMode();
+initSecretGmTriggers();
+initAuthForms();
+initLiveChatDrawer();
+startClock();
+connectWs();

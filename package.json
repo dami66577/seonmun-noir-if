@@ -1,0 +1,15 @@
+{
+  "name": "seonmun-noir-if",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "선문야사: 흑야 IF — 백당(설탕) 밀수 동아시아 느와르 2주 시즌제 커뮤니티 웹게임 (무의존성)",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "test": "node --test tests/server.test.js"
+  }
+}

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>선문야사: 흑야 IF — 백당전선 항만 관제</title>
+  <meta name="description" content="12선문 동아시아 항구 느와르 IF — 야간 항만 해도, 백당(설탕) 밀수 파이프라인, 9구역 쟁탈, 《흑야판》 호외 신문 2주 시즌제 웹게임">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      var savedScheme = localStorage.getItem('color-scheme');
+      if (savedScheme === 'light' || savedScheme === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = savedScheme;
+      } else {
+        document.querySelector('meta[name="color-scheme"]').content = 'dark';
+      }
+    } catch (e) {}
+  </script>
+  <!-- 공유용 OG 메타태그 -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="선문야사: 흑야 IF — 백당전선">
+  <meta property="og:description" content="12선문 동아시아 항구 느와르 IF · 야간 항구 지도 · 백당 밀수 · 《흑야판》 호외 신문 · 2주 시즌 리셋">
+  <meta property="og:locale" content="ko_KR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="선문야사: 흑야 IF — 백당전선">
+  <meta name="twitter:description" content="12선문 백당 밀수·항만 쟁탈·《흑야판》 호외 2주 시즌제 웹게임">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Noto+Serif+KR:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- 상단 항만 관제 헤더 -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button type="button" id="brandLogoBtn" class="brand-logo" title="선문야사: 흑야 IF">
+        <span class="seal-mark" aria-hidden="true">糖</span>
+        <span class="brand-text">
+          <strong>선문야사 · 흑야 IF</strong>
+          <small id="seasonMiniLabel">제1시즌 · 백당전선</small>
+        </span>
+      </button>
+
+      <nav class="top-tabs" aria-label="주요 메뉴">
+        <button type="button" class="nav-tab is-active" data-tab="harbor">항만 해도</button>
+        <button type="button" class="nav-tab" data-tab="market">백당 주식판</button>
+        <button type="button" class="nav-tab" data-tab="orders">암시장·경매</button>
+        <button type="button" class="nav-tab" data-tab="syndicate">조직·암투</button>
+        <button type="button" class="nav-tab" data-tab="news">흑야판</button>
+        <button type="button" class="nav-tab" data-tab="chat">부두 무전</button>
+        <button type="button" class="nav-tab" data-tab="hall">명부·전당</button>
+      </nav>
+
+      <div class="top-actions">
+        <span class="presence-chip" id="presencePill" title="현재 접속자">접속 0</span>
+        <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
+        <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
+        <button type="button" id="ticketBtn" class="btn-ghost-sm" title="건의·버그·신고함">📮 건의·신고</button>
+        <button type="button" id="gmOpenBtn" class="gm-pill hidden" title="운영 관제센터">
+          GM <span id="gmUnreadBadge" class="badge-dot hidden">0</span>
+        </button>
+        <button type="button" id="authBtn" class="btn-amber-sm">입장 · 로그인</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 항만 플립보드 시황 전광판 (오리지널 시그니처 바) -->
+  <div class="harbor-ticker" aria-label="항만 실시간 시황">
+    <div class="ticker-inner" id="harborTicker">
+      <span class="flap-item"><small>SEASON</small><strong id="tkSeason">S1 · 1일차</strong></span>
+      <span class="flap-item"><small>흰 가루(설탕?)</small><strong id="tkSugar">310냥</strong></span>
+      <span class="flap-item"><small>세관 검문</small><strong id="tkCustoms">한빙부두</strong></span>
+      <span class="flap-item"><small>항구 판세</small><strong id="tkFaction">백도 5 : 흑도 3</strong></span>
+      <span class="flap-item"><small>항만 기상</small><strong id="tkWeather">비 · 그칠 기미 없음</strong></span>
+      <span class="flap-item flap-clock"><small>항만 시각</small><strong id="headerClock">--:--</strong></span>
+    </div>
+  </div>
+
+  <!-- 긴급 전보 배너 -->
+  <div id="urgentBanner" class="urgent-banner hidden" role="status">
+    <span class="urgent-tag">긴급 경보</span>
+    <span id="urgentBannerText"></span>
+  </div>
+
+  <!-- 새 2주 시즌 선문 선택/전향 안내 -->
+  <div id="seasonChoiceBanner" class="season-banner hidden">
+    <p><strong>새 2주 시즌이 개막했습니다!</strong> 이전 선문을 그대로 유지하거나 이번 시즌만 다른 선문으로 전향할 수 있습니다.</p>
+    <button type="button" id="openSeasonSectBtn" class="btn-amber-sm">이번 시즌 선문 확정</button>
+  </div>
+
+  <!-- 메인 작업 공간 (현재 활성 탭 1개만 렌더링) -->
+  <main class="shell">
+    <section id="tabViewport" class="tab-viewport" aria-live="polite"></section>
+
+    <footer class="site-footer">
+      <span>선문야사: 흑야 IF (白糖戰線) · 15세 이용가 · 비확률형(유료 가챠 0%) · 2주 시즌 리셋</span>
+      <span id="wsStatusText">항만 무전 연결 중…</span>
+    </footer>
+  </main>
+
+  <!-- 모바일 전용 하단 고정 네비게이션 독 -->
+  <nav class="mobile-dock" aria-label="모바일 하단 메뉴">
+    <button type="button" class="dock-btn is-active" data-tab="harbor"><span class="dock-ico">⚓</span><span>해도</span></button>
+    <button type="button" class="dock-btn" data-tab="market"><span class="dock-ico">📈</span><span>주식판</span></button>
+    <button type="button" class="dock-btn" data-tab="syndicate"><span class="dock-ico">🕵️</span><span>암투</span></button>
+    <button type="button" class="dock-btn" data-tab="orders"><span class="dock-ico">🔨</span><span>경매</span></button>
+    <button type="button" class="dock-btn" data-tab="chat"><span class="dock-ico">💬</span><span>채팅</span></button>
+    <button type="button" class="dock-btn" data-tab="hall"><span class="dock-ico">🏮</span><span>전당</span></button>
+  </nav>
+
+  <!-- 어느 탭에서나 바로 여는 상시 실시간 유저 채팅 플로팅 드로어 -->
+  <button type="button" id="liveChatFab" class="live-chat-fab" aria-expanded="false" aria-controls="liveChatDrawer">
+    💬 실시간 채팅 <span id="liveChatUnread" class="badge-dot hidden">0</span>
+  </button>
+  <aside id="liveChatDrawer" class="live-chat-drawer hidden" aria-label="상시 실시간 유저 채팅">
+    <div class="live-chat-head">
+      <strong>📻 부두 실시간 채팅</strong>
+      <div class="trade-controls">
+        <button type="button" class="btn-ghost-sm is-ch-active" data-drawer-ch="all">광장</button>
+        <button type="button" class="btn-ghost-sm" data-drawer-ch="side">진영</button>
+        <button type="button" class="btn-ghost-sm" data-drawer-ch="rp">RP</button>
+        <button type="button" id="closeChatDrawerBtn" class="dialog-close" aria-label="채팅 닫기">✕</button>
+      </div>
+    </div>
+    <div id="drawerRpBar" class="drawer-rp-bar hidden">
+      <button type="button" class="rp-sub-btn is-active" data-drawer-rp="rp_all">부두전체</button>
+      <button type="button" class="rp-sub-btn" data-drawer-rp="rp_dist">현재부두</button>
+      <button type="button" class="rp-sub-btn" data-drawer-rp="rp_side">진영RP</button>
+      <button type="button" class="rp-sub-btn" data-drawer-rp="rp_sect">단체RP</button>
+    </div>
+    <div id="liveChatMessages" class="live-chat-messages"></div>
+    <form id="liveChatForm" class="live-chat-form">
+      <input type="text" name="text" required maxlength="240" placeholder="유저들과 실시간 대화…">
+      <button type="submit" class="btn-amber-sm">전송</button>
+    </form>
+  </aside>
+
+  <!-- 토스트 알림 -->
+  <div id="toastStack" class="toast-stack" role="status" aria-live="polite"></div>
+
+  <!-- 1. 일반 로그인 / 초대 코드 회원가입 모달 (운영자 키 입력란 절대 미노출) -->
+  <dialog id="authDialog" closedby="any" aria-labelledby="authDialogTitle">
+    <div class="dialog-head">
+      <h1 id="authDialogTitle">선문야사: 흑야 IF — 부두 승선 수속</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <div class="segmented" id="authModeTabs" role="tablist">
+      <button type="button" class="seg-btn is-active" data-auth-mode="login">로그인</button>
+      <button type="button" class="seg-btn" data-auth-mode="register">신규 가입</button>
+    </div>
+
+    <div id="s1AuthBanner" class="gm-card hidden" style="margin-bottom:12px;border-color:color-mix(in srgb, var(--amber) 50%, var(--border))">
+      <strong style="display:block;margin-bottom:4px">🏮 선문야사 시즌 1 동문 전용 입장</strong>
+      <p class="muted-line" style="margin:0;font-size:12.5px">별도 회원가입 없이 <strong>선문야사 시즌 1 아이디·비밀번호</strong>를 그대로 입력하면 기존 <strong>도호와 소속 선문</strong>이 자동 연동되어 즉시 입장합니다.</p>
+    </div>
+
+    <form id="loginForm" class="dialog-form">
+      <label class="field">
+        <span>아이디</span>
+        <input type="text" name="username" required autocomplete="username" placeholder="선문야사 시즌 1 아이디 (한글·영문·숫자)" autofocus>
+      </label>
+      <label class="field">
+        <span>비밀번호</span>
+        <input type="password" name="password" required autocomplete="current-password" placeholder="비밀번호 입력">
+      </label>
+      <p class="form-error hidden" id="loginError"></p>
+      <button type="submit" id="loginSubmitBtn" class="btn-amber full">로그인하고 항만 입장</button>
+    </form>
+
+    <form id="registerForm" class="dialog-form hidden">
+      <div id="inviteFieldWrap" class="field">
+        <span>🎟️ 초대 코드 (코드배포제)</span>
+        <input type="text" name="inviteCode" placeholder="예: NOIR-S1-OPEN" autocomplete="off">
+        <small class="hint">운영진에게 받은 초대 코드를 입력해 주세요.</small>
+      </div>
+      <div class="field-row">
+        <label class="field">
+          <span>아이디</span>
+          <input type="text" name="username" required autocomplete="username" placeholder="영문소문자/숫자">
+        </label>
+        <label class="field">
+          <span>도호 (활동명)</span>
+          <input type="text" name="displayName" required placeholder="2~18자">
+        </label>
+      </div>
+      <label class="field">
+        <span>비밀번호</span>
+        <input type="password" name="password" required autocomplete="new-password" placeholder="4자 이상">
+      </label>
+      <label class="field">
+        <span>소속 선문 선택 (12선문)</span>
+        <select name="sectId" id="registerSectSelect"></select>
+      </label>
+      <details class="legacy-fold">
+        <summary>🏮 선문야사 시즌 1 동문 연동 (선택 — 영구 인장 지급)</summary>
+        <div class="field-row">
+          <label class="field">
+            <span>시즌 1 도호</span>
+            <input type="text" name="legacyS1Name" placeholder="시즌 1 활동명 (선택)">
+          </label>
+          <label class="field">
+            <span>시즌 1 출신 선문</span>
+            <select name="legacyS1SectId" id="legacySectSelect"></select>
+          </label>
+        </div>
+      </details>
+      <label class="check-row">
+        <input type="checkbox" name="ageConfirm" required>
+        <span>만 15세 이상이며, 2주 시즌 리셋(계정·훈장 영구 계승) 규정에 동의합니다.</span>
+      </label>
+      <p class="form-error hidden" id="registerError"></p>
+      <button type="submit" class="btn-amber full">가입하고 제0부두 합류</button>
+    </form>
+  </dialog>
+
+  <!-- 2. 운영자(GM) 비밀 진입 인증 모달 -->
+  <dialog id="gmAuthDialog" closedby="any" aria-labelledby="gmAuthTitle">
+    <div class="dialog-head">
+      <h1 id="gmAuthTitle">운영 관제센터 인증</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <form id="gmAuthForm" class="dialog-form">
+      <label class="field">
+        <span>운영자 키 (ADMIN_KEY)</span>
+        <input type="password" name="adminKey" required autocomplete="off" placeholder="운영자 보안 키 입력" autofocus>
+      </label>
+      <p class="form-error hidden" id="gmAuthError"></p>
+      <button type="submit" class="btn-amber full">관제 권한 해제</button>
+    </form>
+  </dialog>
+
+  <!-- 3. 운영자 통합 관제센터 (5탭) -->
+  <dialog id="gmDialog" class="dialog-wide" closedby="any" aria-labelledby="gmDialogTitle">
+    <div class="dialog-head">
+      <h1 id="gmDialogTitle">운영자 통합 관제센터</h1>
+      <div class="dialog-head-actions">
+        <button type="button" id="gmLogoutBtn" class="btn-ghost-sm">권한 잠금</button>
+        <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+      </div>
+    </div>
+    <div class="gm-tabs" role="tablist">
+      <button type="button" class="gm-tab is-active" data-gm-tab="overview">① 현황·시즌</button>
+      <button type="button" class="gm-tab" data-gm-tab="invites">② 초대 코드실</button>
+      <button type="button" class="gm-tab" data-gm-tab="tickets">③ 건의·신고함 <span id="gmTicketTabBadge" class="badge-dot hidden">0</span></button>
+      <button type="button" class="gm-tab" data-gm-tab="users">④ 유저 관리</button>
+      <button type="button" class="gm-tab" data-gm-tab="purge">⑤ 청소실</button>
+    </div>
+    <div id="gmBody" class="gm-body"></div>
+  </dialog>
+
+  <!-- 4. 건의 · 버그 · 신고함 접수 모달 -->
+  <dialog id="ticketDialog" closedby="any" aria-labelledby="ticketDialogTitle">
+    <div class="dialog-head">
+      <h1 id="ticketDialogTitle">📮 건의 · 버그 · 신고함</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <form id="ticketForm" class="dialog-form">
+      <label class="field">
+        <span>분류</span>
+        <select name="category">
+          <option value="건의">개선 건의</option>
+          <option value="버그">버그 제보</option>
+          <option value="신고">이용자 신고</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>제목</span>
+        <input type="text" name="title" required maxlength="60" placeholder="핵심 내용을 한 줄로 적어 주세요" autofocus>
+      </label>
+      <label class="field">
+        <span>상세 내용</span>
+        <textarea name="body" required rows="4" maxlength="400" placeholder="운영진이 답변하면 1:1 밀담(DM)으로 자동 발송됩니다."></textarea>
+      </label>
+      <button type="submit" class="btn-amber full">관제센터에 접수하기</button>
+    </form>
+  </dialog>
+
+  <!-- 5. 《선문야사: 흑야판》 PNG 호외 공유 카드 모달 -->
+  <dialog id="shareCardDialog" class="dialog-wide" closedby="any" aria-labelledby="shareCardTitle">
+    <div class="dialog-head">
+      <h1 id="shareCardTitle">📰 《선문야사: 흑야판》 호외 공유 카드</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <div class="share-preview-wrap">
+      <canvas id="shareCardCanvas" width="1200" height="675"></canvas>
+    </div>
+    <div class="share-actions">
+      <button type="button" id="downloadCardBtn" class="btn-amber">PNG 이미지 저장</button>
+      <button type="button" id="copyCardBtn" class="btn-ghost">클립보드 복사 (X/카톡 바로 붙여넣기)</button>
+    </div>
+  </dialog>
+
+  <!-- 6. 1:1 뒷골목 비무 강탈전 결투 모달 -->
+  <dialog id="duelDialog" class="dialog-wide" closedby="any" aria-labelledby="duelDialogTitle">
+    <div class="dialog-head">
+      <h1 id="duelDialogTitle">⚔️ 뒷골목 1:1 3합 비무 강탈전</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <div id="duelDialogBody" class="stack-form"></div>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,482 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { createNoirServer } from '../server/index.js';
+import { signSsoToken } from '../server/auth.js';
+import { createWebSocketClient } from '../vendor/ws/wsServer.js';
+
+function connectClient(url) {
+  return new Promise((resolve, reject) => {
+    const ws = createWebSocketClient(url);
+    const inbox = [];
+    const waiters = new Map();
+    let seq = 1;
+    let initPacket = null;
+
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8'));
+      inbox.push(msg);
+      if (msg.type === 'connected' && !initPacket) {
+        initPacket = msg;
+        resolve({ ws, inbox, initPacket, call });
+        return;
+      }
+      if (msg.type === 'reply' && msg.reqId && waiters.has(msg.reqId)) {
+        const fn = waiters.get(msg.reqId);
+        waiters.delete(msg.reqId);
+        fn(msg);
+      }
+    });
+    ws.on('error', reject);
+
+    function call(type, payload = {}) {
+      return new Promise((res) => {
+        const reqId = `t_${seq++}`;
+        waiters.set(reqId, res);
+        ws.send(JSON.stringify({ type, reqId, ...payload }));
+      });
+    }
+  });
+}
+
+test('선문야사: 흑야 IF 통합 테스트 (인증·코드배포제·밀수·구역·GM·2주 시즌 계승·HTTP 캐시)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seonmun-noir-test-'));
+  const srv = createNoirServer({
+    env: {
+      DATA_DIR: tmpDir,
+      ADMIN_KEY: 'super-secret-gm-key',
+      SSO_SECRET: 'shared-seonmun-sso-secret',
+      INITIAL_INVITE_CODE: 'S1-TEST-OPEN',
+      S1_ONLY: '0',
+    },
+  });
+
+  const addr = await srv.listen(0, '[::]'); // Railway [::] HOST 폴백 방어 동시 검증!
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+  try {
+    // 1. /healthz + 정적 파일 gzip & ETag 304 + /vendor 장기 캐시
+    const hz = await fetch(`${baseUrl}/healthz`).then((r) => r.json());
+    assert.equal(hz.ok, true);
+    assert.equal(hz.season, 1);
+
+    const htmlRes = await fetch(`${baseUrl}/`, { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(htmlRes.status, 200);
+    const etag = htmlRes.headers.get('etag');
+    assert.ok(etag);
+    const notMod = await fetch(`${baseUrl}/`, { headers: { 'If-None-Match': etag } });
+    assert.equal(notMod.status, 304);
+
+    const vendorRes = await fetch(`${baseUrl}/vendor/share_card/index.js`);
+    assert.equal(vendorRes.status, 200);
+    assert.match(vendorRes.headers.get('cache-control') || '', /immutable/);
+
+    const isoRes = await fetch(`${baseUrl}/vendor/tilemap_iso/index.js`);
+    assert.equal(isoRes.status, 200);
+    const chartRes = await fetch(`${baseUrl}/vendor/ui_kit/lineChart.js`);
+    assert.equal(chartRes.status, 200);
+
+    // 2. WebSocket 접속 + 정적 catalog 1회 전송 + 주식판 히스토리 워밍업 + 게스트 차단 확인
+    const c1 = await connectClient(wsUrl);
+    assert.equal(c1.initPacket.catalog.sects.length, 12);
+    assert.ok(c1.initPacket.state.market.history.length >= 10);
+    assert.ok(c1.initPacket.state.market.rumors.length >= 1);
+    assert.equal(c1.initPacket.state.config.inviteOnly, true);
+
+    const guestBlocked = await c1.call('market.trade', { action: 'buy', commodityId: 'raw_sugar', qty: 1 });
+    assert.equal(guestBlocked.ok, false);
+
+    // 3. 코드배포제 ON 상태에서 초대 코드 없이 가입 차단 확인
+    const noInvite = await c1.call('auth.register', {
+      username: 'baek01',
+      displayName: '백운도사',
+      password: 'password123',
+      sectId: 'baekyak',
+    });
+    assert.equal(noInvite.ok, false);
+
+    // 4. 초대 코드 + 선문야사 시즌 1 동문 연동 회원가입
+    const reg1 = await c1.call('auth.register', {
+      inviteCode: 'S1-TEST-OPEN',
+      username: 'baek01',
+      displayName: '섭약사',
+      password: 'password123',
+      sectId: 'baekyak',
+      legacyS1Name: '섭약동',
+      legacyS1SectId: 'baekyak',
+    });
+    assert.equal(reg1.ok, true);
+    assert.ok(reg1.token);
+
+    // 5. 두 번째 유저(화후각) 가입 + 백당 밀수/정제/구역 항쟁/에스크로 거래
+    const c2 = await connectClient(wsUrl);
+    const reg2 = await c2.call('auth.register', {
+      inviteCode: 'S1-TEST-OPEN',
+      username: 'hwahu01',
+      displayName: '백율석제자',
+      password: 'password123',
+      sectId: 'hwahugak',
+    });
+    assert.equal(reg2.ok, true);
+
+    const refine = await c1.call('guild.action', { action: 'refine_sugar' });
+    assert.equal(refine.ok, true);
+
+    const orderCreate = await c1.call('order.create', {
+      kind: 'sell',
+      itemId: 'white_sugar',
+      qty: 1,
+      price: 250,
+    });
+    assert.equal(orderCreate.ok, true);
+
+    const orderFill = await c2.call('order.fulfill', { orderId: orderCreate.order.id });
+    assert.equal(orderFill.ok, true);
+
+    const distAct = await c2.call('district.action', { districtId: 'hanbing', action: 'attack' });
+    assert.equal(distAct.ok, true);
+
+    // 5-2. 심야 위치 이동 (travel.start) + 중립 성지 불가침 방어 검증
+    const trRes = await c2.call('travel.start', { districtId: 'hanbing' });
+    assert.equal(trRes.ok, true);
+    assert.equal(trRes.travel.toId, 'hanbing');
+
+    const sanctuaryAttack = await c2.call('district.action', { districtId: 'hwahu_bakery', action: 'attack' });
+    assert.equal(sanctuaryAttack.ok, false);
+
+    // 5-3. 기문 홍차 매입(평단가 기록) + 화후 특제 밀크티 블렌딩 검증
+    const buyTea = await c2.call('market.trade', { action: 'buy', commodityId: 'black_tea', qty: 1 });
+    assert.equal(buyTea.ok, true);
+    assert.ok(srv.state.users[reg2.userId].season.avgCosts.black_tea > 0);
+    const blend = await c2.call('guild.action', { action: 'blend_milktea' });
+    assert.equal(blend.ok, true);
+    assert.equal(srv.state.users[reg2.userId].season.inventory.milk_tea_set, 1);
+
+    // 5-4. 1시간 세관 유치장 수감 -> 거래/이동 차단 -> 타 유저 보석 구출 & 본인 보석 석방 검증
+    srv.state.users[reg1.userId].season.detainedUntil = Date.now() + 60 * 60 * 1000;
+    srv.state.users[reg1.userId].season.bailAmount = 450;
+    const jailedTrade = await c1.call('market.trade', { action: 'buy', commodityId: 'raw_sugar', qty: 1 });
+    assert.equal(jailedTrade.ok, false);
+
+    srv.state.users[reg2.userId].season.silver = 2000;
+    const rescue = await c2.call('bail.rescue', { targetUserId: reg1.userId });
+    assert.equal(rescue.ok, true);
+    assert.equal(srv.state.users[reg1.userId].season.detainedUntil, 0);
+
+    srv.state.users[reg1.userId].season.detainedUntil = Date.now() + 60 * 60 * 1000;
+    srv.state.users[reg1.userId].season.bailAmount = 300;
+    srv.state.users[reg1.userId].season.silver = 1000;
+    const selfBail = await c1.call('bail.pay');
+    assert.equal(selfBail.ok, true);
+    assert.equal(srv.state.users[reg1.userId].season.detainedUntil, 0);
+
+    // 5-5. 선문야사 시즌 1 무가입 즉시 로그인 (v1 scrypt: 해시 & HMAC SSO 1클릭 점프) 검증
+    const s1Salt = 'abcdef1234567890';
+    const s1Derived = crypto.scryptSync('s1pass99', s1Salt, 64).toString('hex');
+    await c1.call('gm.auth', { adminKey: 'super-secret-gm-key' });
+    const imp = await c1.call('gm.action', {
+      action: 'import_legacy_users',
+      params: {
+        users: [
+          { username: 's1master', displayName: '화양고수', passwordHash: `scrypt:${s1Salt}:${s1Derived}`, sectId: 'hwayang' },
+          { username: 's1old', displayName: '청검선배', passwordHash: `sha256:${crypto.createHash('sha256').update('oldpw').digest('hex')}`, sectId: 'cheonggeom' },
+        ],
+      },
+    });
+    assert.equal(imp.ok, true);
+
+    const cS1 = await connectClient(wsUrl);
+    // 코드배포제 ON 상태에서도 회원가입 없이 원래 시즌1 아이디/비번으로 1방 입장!
+    const s1Login = await cS1.call('auth.login', { username: 's1master', password: 's1pass99' });
+    assert.equal(s1Login.ok, true);
+    assert.equal(s1Login.provisionedFromS1, true);
+    assert.equal(srv.state.users[s1Login.userId].legacy.s1Name, '화양고수');
+
+    const cS1Old = await connectClient(wsUrl);
+    const s1OldLogin = await cS1Old.call('auth.login', { username: 's1old', password: 'oldpw' });
+    assert.equal(s1OldLogin.ok, true);
+
+    // 본편 -> 흑야 IF 1클릭 SSO 점프 토큰 로그인
+    const cSso = await connectClient(wsUrl);
+    const ssoTok = signSsoToken({ username: 's2jumper', displayName: '운각도사', sectId: 'ungak', exp: Date.now() + 60000 }, 'shared-seonmun-sso-secret');
+    const ssoLogin = await cSso.call('auth.sso', { ssoToken: ssoTok });
+    assert.equal(ssoLogin.ok, true);
+
+    // 5-6. 6대 마피아 암투 전체 검증 (보스/집결령/쿠데타 · 밀정/감찰 · 현상수배 · 의형제/배신 · 경매 · 공중전화 · 전당포)
+    assert.equal((await cS1.call('boss.claim')).ok, true);
+    assert.equal((await cS1.call('boss.rally', { districtId: 'hanbing' })).ok, true);
+    assert.equal((await cS1Old.call('spy.enlist')).ok, true);
+    assert.equal((await cS1Old.call('spy.sabotage', { districtId: 'hanbing' })).ok, true);
+    assert.equal((await cS1.call('spy.accuse', { targetUserId: s1OldLogin.userId })).ok, true);
+    const spyCaught = await cSso.call('spy.accuse', { targetUserId: s1OldLogin.userId });
+    assert.equal(spyCaught.ok, true);
+    assert.equal(spyCaught.caughtSpy, true);
+    assert.ok(srv.state.users[s1OldLogin.userId].season.detainedUntil > Date.now());
+
+    // 쿠데타 연판장
+    assert.equal((await cSso.call('boss.coup')).ok, true);
+    const coupWin = await cS1Old.call('boss.coup');
+    assert.equal(coupWin.ok, true);
+    assert.equal(coupWin.coupSuccess, true);
+
+    // 현상수배 + 의형제/배신 + 블라인드 경매 + 익명 공중전화 + 전당포
+    srv.state.users[s1Login.userId].season.silver = 3000;
+    const bnt = await cS1.call('bounty.post', { targetUserId: reg2.userId, amount: 300, reason: '밀크티 독점' });
+    assert.equal(bnt.ok, true);
+    const oathReq = await c1.call('oath.propose', { targetUsername: 'hwahu01' });
+    assert.equal(oathReq.ok, true);
+    assert.equal((await c2.call('oath.accept', { requestId: oathReq.request.id })).ok, true);
+    const betray = await c1.call('oath.betray');
+    assert.equal(betray.ok, true);
+    assert.equal(srv.state.users[reg1.userId].season.betrayerMark, true);
+
+    assert.equal((await cS1.call('auction.bid', { amount: 600 })).ok, true);
+    assert.equal((await c1.call('gm.action', { action: 'settle_auction' })).ok, true);
+    assert.equal((await cS1.call('phone.rumor', { text: '오늘 밤 한빙부두에 큰손 뜬다!' })).ok, true);
+    const pawn = await cS1.call('pawn.pledge', { commodityId: 'raw_sugar', qty: 1 });
+    assert.equal(pawn.ok, true);
+    assert.equal((await cS1.call('pawn.redeem', { loanId: pawn.loan.id })).ok, true);
+
+    // 5-7. 본편 계승 1:1 3합 비무 강탈전 검증 (중립 성지 불가침 + 방어 덱 저장 + 3합 결투 리포트)
+    srv.state.users[s1Login.userId].season.currentDistrictId = 'hwahu_bakery';
+    srv.state.users[reg2.userId].season.currentDistrictId = 'hwahu_bakery';
+    srv.state.users[s1Login.userId].season.ap = 12;
+    const robSanctuary = await cS1.call('rob.player', { targetUserId: reg2.userId, tactic: 'rush', slots: ['strike', 'sig', 'guard'] });
+    assert.equal(robSanctuary.ok, false);
+
+    const saveDef = await c2.call('duel.loadout', { tactic: 'counter', slots: ['guard', 'sig', 'strike'] });
+    assert.equal(saveDef.ok, true);
+
+    srv.state.users[s1Login.userId].season.currentDistrictId = 'hanbing';
+    srv.state.users[reg2.userId].season.currentDistrictId = 'hanbing';
+    srv.state.users[reg2.userId].season.travel = null;
+    srv.state.users[reg2.userId].season.gear.bodyguard_kit = 1;
+    const duelRes = await cS1.call('rob.player', { targetUserId: reg2.userId, tactic: 'feint', slots: ['trick', 'sig', 'strike'] });
+    assert.equal(duelRes.ok, true);
+    assert.ok(duelRes.duelReport);
+    assert.ok(duelRes.duelReport.rounds.length >= 1);
+    assert.equal(duelRes.duelReport.defender.kitUsed, true);
+
+    // 5-8. 비무 패배자 백약의원 강제 입원 -> 백약곡 의원(c1) 왕진 치료 즉시 퇴원 검증
+    const loserId = duelRes.duelReport.attackerWon ? reg2.userId : s1Login.userId;
+    assert.ok(srv.state.users[loserId].season.hospitalUntil > Date.now());
+    const docHeal = await c1.call('clinic.heal', { targetUserId: loserId });
+    assert.equal(docHeal.ok, true);
+    assert.equal(srv.state.users[loserId].season.hospitalUntil, 0);
+
+    // 5-9. 4대 세부 RP 채널 (부두전체 / 현재부두 / 진영RP / 단체RP) 전송 검증
+    assert.equal((await c1.call('chat.send', { channel: 'rp_all', text: '비 오는 항구 전체 RP' })).channel, 'rp_all');
+    assert.equal((await c1.call('chat.send', { channel: 'rp_dist', text: '현재 부두 현장 RP' })).ok, true);
+    assert.equal((await c1.call('chat.send', { channel: 'rp_side', text: '진영 전용 RP' })).ok, true);
+    assert.equal((await c1.call('chat.send', { channel: 'rp_sect', text: '선문 단체 RP' })).channel, 'rp_sect:baekyak');
+
+    cS1.ws.close();
+    cS1Old.ws.close();
+    cSso.ws.close();
+
+    // 6. 아바타 업로드 -> GET /api/avatar/:key + 304 확인
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+    const avUp = await fetch(`${baseUrl}/api/avatar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: reg1.token, dataUrl: tinyPng }),
+    }).then((r) => r.json());
+    assert.equal(avUp.ok, true);
+    assert.match(avUp.avatarUrl, /^\/api\/avatar\//);
+
+    const avGet = await fetch(`${baseUrl}${avUp.avatarUrl}`);
+    assert.equal(avGet.status, 200);
+    const avEtag = avGet.headers.get('etag');
+    const av304 = await fetch(`${baseUrl}${avUp.avatarUrl}`, { headers: { 'If-None-Match': avEtag } });
+    assert.equal(av304.status, 304);
+
+    // 7. 온디맨드 호외 공유 카드 RPC
+    const cardRes = await c1.call('card.get');
+    assert.equal(cardRes.ok, true);
+    assert.equal(cardRes.card.templateId, 'newspaper');
+    assert.equal(cardRes.card.data.paper, '선문야사 흑야판');
+
+    // 8. 건의함 접수 -> GM 인증 -> 답변(DM 자동 발송) -> 10,000명 코드 발급 -> 2주 시즌 결산 & 영구 계승 확인
+    const tkt = await c1.call('ticket.submit', { category: '건의', title: '화후각 카스텔라 맛있어요', body: '각설탕도 추가해 주세요!' });
+    assert.equal(tkt.ok, true);
+
+    const badGm = await c1.call('gm.auth', { adminKey: 'wrong-key' });
+    assert.equal(badGm.ok, false);
+
+    const okGm = await c1.call('gm.auth', { adminKey: 'super-secret-gm-key' });
+    assert.equal(okGm.ok, true);
+
+    const replyRes = await c1.call('gm.action', {
+      action: 'reply_ticket',
+      params: { ticketId: tkt.ticket.id, reply: '확인했습니다! 다음 시즌에 반영하겠습니다.' },
+    });
+    assert.equal(replyRes.ok, true);
+    assert.equal(replyRes.dmTargetId, reg1.userId);
+
+    const bigCode = await c1.call('gm.action', {
+      action: 'create_invites',
+      params: { count: 1, maxUses: 10000, customCode: 'MASS-10K', label: '대규모 배포' },
+    });
+    assert.equal(bigCode.ok, true);
+
+    const resetRes = await c1.call('gm.action', { action: 'reset_season', params: { reason: '테스트 결산' } });
+    assert.equal(resetRes.ok, true);
+    assert.equal(srv.state.season.number, 2);
+    assert.equal(srv.state.hallOfFame.length, 1);
+
+    // 시즌 2 전환 후에도 기존 계정 로그인/토큰 복원 & 시즌1 동문 인장 영구 계승 확인!
+    const c3 = await connectClient(wsUrl);
+    const hello = await c3.call('auth.hello', { token: reg1.token, adminKey: 'super-secret-gm-key' });
+    assert.equal(hello.ok, true);
+    assert.equal(hello.authed, true);
+    assert.equal(hello.isGm, true);
+    assert.equal(srv.state.users[reg1.userId].legacy.s1Name, '섭약동');
+    assert.equal(srv.state.users[reg1.userId].season.needsSectChoice, true);
+
+    c1.ws.close();
+    c2.ws.close();
+    c3.ws.close();
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('선문야사 시즌 1 실시간 API 무가입 연동 로그인 및 전용 모드 통합 테스트', async () => {
+  // Mock 선문야사 시즌 1 서버 (dami66577/seonmun-yasa 스펙 100% 재현)
+  let s1Password = 's1pass2026';
+  let logoutCalled = 0;
+  const mockS1 = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'GET' && req.url === '/api/health') {
+      res.end(JSON.stringify({ ok: true, db: true, ready: true }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/login') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const { username, password } = JSON.parse(body || '{}');
+        if (username === '청풍도인' && password === s1Password) {
+          res.end(JSON.stringify({ token: 'mock-s1-bearer-token', username: '청풍도인' }));
+        } else {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ error: '아이디 또는 비밀번호가 맞지 않습니다.' }));
+        }
+      });
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/api/save/main') {
+      if (req.headers.authorization !== 'Bearer mock-s1-bearer-token') {
+        res.statusCode = 401;
+        res.end(JSON.stringify({ error: '로그인이 필요합니다.' }));
+        return;
+      }
+      res.end(JSON.stringify({
+        state: { name: '청풍화', sect: 'cheonggeom', realm: 3, merit: 4200 },
+        rev: 12,
+        updatedAt: Date.now(),
+        resetAt: 0,
+      }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/logout') {
+      logoutCalled += 1;
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end(JSON.stringify({ error: 'not found' }));
+  });
+
+  await new Promise((r) => mockS1.listen(0, '127.0.0.1', r));
+  const mockPort = mockS1.address().port;
+  const mockUrl = `http://127.0.0.1:${mockPort}`;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seonmun-noir-s1bridge-'));
+  const srv = createNoirServer({
+    env: {
+      DATA_DIR: tmpDir,
+      ADMIN_KEY: 'gm-key-s1',
+      S1_AUTH_URL: mockUrl,
+    },
+  });
+  const addr = await srv.listen(0, '127.0.0.1');
+  const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+
+  try {
+    const c = await connectClient(wsUrl);
+    assert.equal(c.initPacket.state.config.s1Only, true);
+    assert.equal(c.initPacket.state.config.s1Linked, true);
+
+    // 1. 시즌 1 전용 모드에서는 신규 가입 차단
+    const regBlocked = await c.call('auth.register', {
+      username: 'outsider01',
+      displayName: '외부인',
+      password: 'password123',
+      sectId: 'hwayang',
+    });
+    assert.equal(regBlocked.ok, false);
+
+    // 2. 잘못된 비밀번호 차단
+    const badLogin = await c.call('auth.login', { username: '청풍도인', password: 'wrong' });
+    assert.equal(badLogin.ok, false);
+
+    // 3. 시즌 1 한글 아이디 + 비밀번호로 회원가입 없이 즉시 로그인 & 도호/선문 자동 동기화
+    const s1Login = await c.call('auth.login', { username: '청풍도인', password: s1Password });
+    assert.equal(s1Login.ok, true);
+    assert.equal(s1Login.provisionedFromS1, true);
+    const createdUser = srv.state.users[s1Login.userId];
+    assert.equal(createdUser.displayName, '청풍화');
+    assert.equal(createdUser.season.sectId, 'cheonggeom');
+    assert.equal(createdUser.legacy.s1Name, '청풍화');
+    assert.ok(createdUser.career.medals.some((m) => m.label === '선문야사 시즌1 동문'));
+
+    // 임시 세션 회수(/api/logout) 비동기 호출 대기 확인
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(logoutCalled >= 1);
+
+    // 4. 시즌 1에서 비밀번호를 변경한 뒤 새 비밀번호로 로그인 시 실시간 재검증 + 로컬 해시 갱신
+    s1Password = 'newS1Pass999';
+    const syncedLogin = await c.call('auth.login', { username: '청풍도인', password: s1Password });
+    assert.equal(syncedLogin.ok, true);
+    assert.equal(syncedLogin.userId, s1Login.userId);
+
+    // 5. GM 연결 테스트 & 전용 모드 토글 검증
+    const gmAuth = await c.call('gm.auth', { adminKey: 'gm-key-s1' });
+    assert.equal(gmAuth.ok, true);
+    const probeRes = await c.call('gm.action', { action: 'test_s1_url' });
+    assert.equal(probeRes.ok, true);
+    assert.equal(probeRes.probe.ok, true);
+
+    const toggleRes = await c.call('gm.action', { action: 'toggle_s1_only' });
+    assert.equal(toggleRes.ok, true);
+    assert.equal(srv.state.config.s1Only, false);
+
+    // 6. 서버비 최적화 델타 패킷 검증 (chat_append ~200B & market_tick 경량 전송)
+    const beforeLen = c.inbox.length;
+    const chatRes = await c.call('chat.send', { channel: 'rp_all', text: '경량 델타 채팅 테스트' });
+    assert.equal(chatRes.ok, true);
+    const chatPacket = c.inbox.slice(beforeLen).find((m) => m.type === 'chat_append');
+    assert.ok(chatPacket, 'chat.send 시 풀 스냅샷 대신 chat_append 경량 델타가 전송되어야 함');
+    assert.equal(chatPacket.msg.text, '경량 델타 채팅 테스트');
+
+    const beforeTick = c.inbox.length;
+    const tickRes = await c.call('market.tick_now');
+    assert.equal(tickRes.ok, true);
+    const tickPacket = c.inbox.slice(beforeTick).find((m) => m.type === 'market_tick');
+    assert.ok(tickPacket, '시세 틱 시 풀 스냅샷 대신 market_tick 경량 델타가 전송되어야 함');
+    assert.ok(tickPacket.market.prices.white_sugar > 0);
+
+    c.ws.close();
+  } finally {
+    await srv.close();
+    await new Promise((r) => mockS1.close(r));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

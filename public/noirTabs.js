@@ -1,0 +1,384 @@
+/**
+ * 선문야사: 흑야 IF — 6대 마피아·느와르 암투 UI 렌더러
+ * ① 조직·암투 본부 (보스/쿠데타 · 무간도 밀정/감찰 · 현상수배/해결사 · 의형제/배신)
+ * ② 낙하가 블라인드 비밀 경매장
+ * ③ 유명골목 전당포 (급전 대출/상환)
+ * ④ 익명 공중전화 (발신자 익명 찌라시 살포)
+ */
+
+function esc(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+export function renderSyndicateTab(container, { state, catalog, callRpc, toast, openDuelModal }) {
+  const me = state.me;
+  const noir = state.noir || {};
+  const roster = state.roster || [];
+  const mySide = me?.side || 'neutral';
+  const myBoss = mySide === 'baek' ? noir.bosses?.baek : mySide === 'heuk' ? noir.bosses?.heuk : null;
+  const isBoss = Boolean(me && myBoss && myBoss.userId === me.id);
+  const myCoup = mySide === 'baek' ? noir.coups?.baek : mySide === 'heuk' ? noir.coups?.heuk : null;
+  const combatDistricts = (catalog.districts || []).filter((d) => !d.isSanctuary);
+  const myRally = combatDistricts.find((d) => d.id === noir.rallyDistrict?.[mySide]);
+
+  const sameSideMembers = roster.filter((u) => u.side === mySide && u.id !== me?.id);
+  const otherUsers = roster.filter((u) => u.id !== me?.id);
+
+  const bounties = noir.bounties || [];
+  const incomingOaths = me?.incomingOaths || [];
+
+  container.innerHTML = `
+    <div class="grid-equal">
+      <!-- ① 진영 보스 & 쿠데타 연판장 -->
+      <section class="panel">
+        <div class="section-head">
+          <h2>👑 진영 보스 & 쿠데타 (하극상)</h2>
+          <span class="muted-line">${mySide === 'baek' ? '백도 연합 의장' : mySide === 'heuk' ? '흑도 연합 대부' : '중립 길드'}</span>
+        </div>
+        <div class="commodity-list" style="margin-bottom:12px">
+          <div class="pipe-row">
+            <span>백도 의장: <strong>${esc(noir.bosses?.baek?.displayName || '공석')}</strong></span>
+            <small class="muted-line">집결: ${esc(combatDistricts.find((d) => d.id === noir.rallyDistrict?.baek)?.shortName || '-')}</small>
+          </div>
+          <div class="pipe-row">
+            <span>흑도 대부: <strong>${esc(noir.bosses?.heuk?.displayName || '공석')}</strong></span>
+            <small class="muted-line">집결: ${esc(combatDistricts.find((d) => d.id === noir.rallyDistrict?.heuk)?.shortName || '-')}</small>
+          </div>
+        </div>
+        ${mySide === 'baek' || mySide === 'heuk' ? `
+          ${!myBoss ? `
+            <p class="muted-line" style="margin-bottom:10px">현재 진영 보스 자리가 비어 있습니다! 지금 취임해 집결령 권한을 쥐세요.</p>
+            <button type="button" id="claimBossBtn" class="btn-amber-sm">보스 취임 신청</button>
+          ` : isBoss ? `
+            <p class="muted-line" style="margin-bottom:8px">당신은 현재 보스입니다! 집결 구역을 지정하면 아군 작전 효율이 <strong>×1.35</strong> 상승합니다. (현재: ${esc(myRally?.name || '-')})</p>
+            <form id="bossRallyForm" class="chat-form">
+              <select name="districtId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
+                ${combatDistricts.map((d) => `<option value="${d.id}" ${noir.rallyDistrict?.[mySide] === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
+              </select>
+              <button type="submit" class="btn-amber-sm">집결령 선포</button>
+            </form>
+          ` : `
+            <p class="muted-line" style="margin-bottom:10px">
+              현재 보스: <strong>${esc(myBoss.displayName)}</strong> · 집결 구역: <strong>${esc(myRally?.shortName || '-')}</strong>
+              ${myCoup ? `<br><span class="customs-flag">🔥 쿠데타 연판장 진행 중 (${myCoup.count}명 서명)</span>` : ''}
+            </p>
+            <button type="button" id="signCoupBtn" class="btn-danger-sm">🔥 쿠데타 연판장 발의 / 서명</button>
+          `}
+        ` : '<p class="muted-line">중립 4길드 소속은 양 진영 보스 정치의 관찰자이자 킹메이커입니다.</p>'}
+      </section>
+
+      <!-- ② 무간도: 이중첩자(밀정) & 내부 감찰 투표 -->
+      <section class="panel">
+        <div class="section-head">
+          <h2>🕵️ 무간도 — 밀정 & 내부 감찰</h2>
+          <span class="muted-line">${me?.isSpy ? '비밀 암약 중' : '정체 비공개'}</span>
+        </div>
+        ${me?.isSpy ? `
+          <div class="intel-callout" style="margin-bottom:10px">
+            <strong>🕶️ 이중첩자(밀정) 비밀 지령</strong><br>
+            충성 대상: <strong>${me.spyForSide === 'baek' ? '백도 연합' : '흑도 연합'}</strong> · 현재 의심도 <strong>${me.spySuspicion}%</strong><br>
+            몰래 구역 영향력을 적 진영으로 넘기고 공작비 260냥을 챙길 수 있습니다 (AP 2).
+          </div>
+          <form id="spySabotageForm" class="chat-form" style="margin-bottom:12px">
+            <select name="districtId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
+              ${combatDistricts.map((d) => `<option value="${d.id}">${esc(d.shortName)}</option>`).join('')}
+            </select>
+            <button type="submit" class="btn-danger-sm">비밀 공작 (2AP)</button>
+          </form>
+        ` : (mySide === 'baek' || mySide === 'heuk') ? `
+          <p class="muted-line" style="margin-bottom:10px">적 진영에 몰래 충성하는 이중첩자(밀정)로 서약하거나, 아군 중 수상한 자를 내부 감찰로 색출하세요.</p>
+          <button type="button" id="enlistSpyBtn" class="btn-ghost-sm" style="margin-bottom:12px" ${!me || isBoss ? 'disabled' : ''}>🕶️ 이중첩자(밀정) 비밀 서약</button>
+        ` : '<p class="muted-line" style="margin-bottom:10px">중립 길드는 내부 감찰 대상에서 제외됩니다.</p>'}
+
+        ${(mySide === 'baek' || mySide === 'heuk') ? `
+          <form id="spyAccuseForm" class="chat-form">
+            <select name="targetUserId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px" ${sameSideMembers.length ? '' : 'disabled'}>
+              ${sameSideMembers.length
+                ? sameSideMembers.map((u) => `<option value="${u.id}">${esc(u.displayName)} (${esc(u.sectName)})</option>`).join('')
+                : '<option value="">지목할 같은 진영 구성원 없음</option>'}
+            </select>
+            <button type="submit" class="btn-amber-sm" ${!me || !sameSideMembers.length ? 'disabled' : ''}>감찰 지목</button>
+          </form>
+          <small class="hint" style="display:block;margin-top:6px">진짜 밀정 적발 시 1시간 유치장 송치 + 포상 300냥 / 오인 지목 시 내분 보도!</small>
+        ` : ''}
+      </section>
+
+      <!-- ③ 현상수배 전단 & 뒷골목 해결사 청부 -->
+      <section class="panel">
+        <h2>🎯 현상수배 전단 & 해결사 청부</h2>
+        <div class="commodity-list" style="margin-bottom:12px">
+          ${bounties.length ? bounties.map((b) => `
+            <div class="commodity-row">
+              <div class="commodity-info">
+                <strong>${esc(b.targetName)}</strong> · <strong class="price-tag">${b.amount.toLocaleString()}냥</strong>
+                <span class="sub">사유: ${esc(b.reason)} · 의뢰 ${b.posters.length}건</span>
+              </div>
+              <button type="button" class="btn-danger-sm" data-hunt-bounty="${b.id}" ${!me || me.id === b.targetUserId ? 'disabled' : ''}>추격 제압 (2AP)</button>
+            </div>
+          `).join('') : '<p class="muted-line">현재 걸려 있는 현상수배가 없습니다.</p>'}
+        </div>
+        <form id="bountyPostForm" class="stack-form">
+          <div class="field-row">
+            <label class="field">
+              <span>수배 대상</span>
+              <select name="targetUserId" ${otherUsers.length ? '' : 'disabled'}>
+                ${otherUsers.length
+                  ? otherUsers.map((u) => `<option value="${u.id}">${esc(u.displayName)} (${esc(u.sectName)})</option>`).join('')
+                  : '<option value="">대상 없음</option>'}
+              </select>
+            </label>
+            <label class="field"><span>현상금 (200~20,000냥)</span><input type="number" name="amount" value="300" min="200" max="20000"></label>
+          </div>
+          <div class="chat-form">
+            <input type="text" name="reason" maxlength="44" placeholder="수배 사유 (예: 흰 가루 시세 조작 주범)">
+            <button type="submit" class="btn-amber-sm" ${!me || !otherUsers.length ? 'disabled' : ''}>현상수배 게시</button>
+          </div>
+        </form>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+          <h3>⚔️ 뒷골목 1:1 비무 강탈전 (이기면 화물 탈취 · 2AP)</h3>
+          <p class="muted-line" style="margin-bottom:8px">같은 부두에 있는 유저와 <strong>작전 + 3합 초식</strong>으로 1:1 비무를 붙어 이기면 흰 가루(설탕?)·밀크티·은화를 물리적으로 빼앗습니다! (중립 성지 불가침)</p>
+          <form id="robPlayerForm" class="chat-form" style="margin-bottom:10px">
+            <select name="targetUserId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px" ${otherUsers.length ? '' : 'disabled'}>
+              ${otherUsers.length
+                ? otherUsers.map((u) => `<option value="${u.id}">${esc(u.displayName)} — 현재 [${esc(catalog.districts.find((d) => d.id === u.currentDistrictId)?.shortName || '-')}]</option>`).join('')
+                : '<option value="">대상 없음</option>'}
+            </select>
+            <button type="submit" class="btn-danger-sm" ${!me || !otherUsers.length ? 'disabled' : ''}>⚔️ 1:1 비무 걸기</button>
+          </form>
+
+          ${me ? `
+            <details class="legacy-fold">
+              <summary>🛡️ 내 방어 비무 3합 덱 설정 (누가 나를 털러 올 때 자동 응전)</summary>
+              <form id="duelLoadoutForm" class="stack-form">
+                <label class="field">
+                  <span>방어 작전</span>
+                  <select name="tactic">
+                    ${(catalog.duelTactics || []).map((t) => `<option value="${t.id}" ${me.duelLoadout?.tactic === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+                  </select>
+                </label>
+                <div class="field-row" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+                  ${[0, 1, 2].map((idx) => `
+                    <label class="field">
+                      <span>${idx + 1}합</span>
+                      <select name="slot${idx}">
+                        ${(catalog.duelMoves || []).map((m) => `<option value="${m.id}" ${(me.duelLoadout?.slots?.[idx] || 'strike') === m.id ? 'selected' : ''}>${m.id === 'sig' ? `★ ${esc(catalog.sectDuelSigs?.[me.sectId] || m.name)}` : esc(m.name)}</option>`).join('')}
+                      </select>
+                    </label>
+                  `).join('')}
+                </div>
+                <button type="submit" class="btn-ghost-sm">방어 3합 덱 저장</button>
+              </form>
+            </details>
+          ` : ''}
+        </div>
+      </section>
+
+      <!-- ④ 관우상 앞 의형제(피의 맹세) & 배신 -->
+      <section class="panel">
+        <h2>🤝 관우상 앞 의형제 & 배신</h2>
+        <p class="muted-line" style="margin-bottom:10px">의형제와 같은 구역에 있으면 거래·항쟁 보너스 <strong>+15%</strong> & 보석 구출 <strong>30% 할인</strong>! 단, 언제든 등에 칼을 꽂을 수 있습니다.</p>
+        ${me?.betrayerMark ? '<p class="customs-flag" style="margin-bottom:8px">🔪 배신자 낙인이 찍힌 상태입니다.</p>' : ''}
+        ${me?.bloodBrotherId ? `
+          <div class="pipe-row" style="margin-bottom:10px">
+            <span>피의 맹세 의형제: <strong>${esc(me.bloodBrotherName)}</strong></span>
+            <button type="button" id="betrayOathBtn" class="btn-danger-sm">🔪 등에 칼 꽂기 (배신)</button>
+          </div>
+        ` : `
+          ${incomingOaths.length ? incomingOaths.map((r) => `
+            <div class="pipe-row" style="margin-bottom:8px">
+              <span><strong>${esc(r.fromName)}</strong>님의 의형제 청약</span>
+              <button type="button" class="btn-amber-sm" data-accept-oath="${r.id}">피의 맹세 수락</button>
+            </div>
+          `).join('') : ''}
+          <form id="oathProposeForm" class="chat-form">
+            <input type="text" name="targetUsername" required placeholder="의형제 청할 아이디 (@제외)">
+            <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>의형제 청약</button>
+          </form>
+        `}
+      </section>
+    </div>
+  `;
+
+  container.querySelector('#claimBossBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('boss.claim');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#bossRallyForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await callRpc('boss.rally', { districtId: new FormData(e.currentTarget).get('districtId') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#signCoupBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('boss.coup');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#enlistSpyBtn')?.addEventListener('click', async () => {
+    if (!confirm('상대 진영 이중첩자(밀정)로 비밀 서약하시겠습니까? 들키면 1시간 유치장행입니다!')) return;
+    const res = await callRpc('spy.enlist');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#spySabotageForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await callRpc('spy.sabotage', { districtId: new FormData(e.currentTarget).get('districtId') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#spyAccuseForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await callRpc('spy.accuse', { targetUserId: new FormData(e.currentTarget).get('targetUserId') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#bountyPostForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('bounty.post', {
+      targetUserId: fd.get('targetUserId'),
+      amount: Number(fd.get('amount')),
+      reason: fd.get('reason'),
+    });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+  container.querySelectorAll('[data-hunt-bounty]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('bounty.hunt', { bountyId: btn.dataset.huntBounty });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  container.querySelector('#robPlayerForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const tid = new FormData(e.currentTarget).get('targetUserId');
+    if (openDuelModal && tid) openDuelModal(tid);
+  });
+  container.querySelector('#duelLoadoutForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const res = await callRpc('duel.loadout', {
+      tactic: fd.get('tactic'),
+      slots: [fd.get('slot0'), fd.get('slot1'), fd.get('slot2')],
+    });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#oathProposeForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const res = await callRpc('oath.propose', { targetUsername: new FormData(form).get('targetUsername') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+  container.querySelectorAll('[data-accept-oath]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('oath.accept', { requestId: btn.dataset.acceptOath });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  container.querySelector('#betrayOathBtn')?.addEventListener('click', async () => {
+    if (!confirm('정말 의형제 등 뒤에 칼을 꽂고 은화를 가로채시겠습니까? 시즌 내내 🔪배신자 낙인이 찍힙니다!')) return;
+    const res = await callRpc('oath.betray');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+}
+
+/* ==================== 낙하가 블라인드 비밀 경매장 카드 ==================== */
+export function renderAuctionCardHtml(state) {
+  const auc = state.noir?.auction;
+  const me = state.me;
+  if (!auc) return '';
+  return `
+    <section class="panel" style="margin-bottom:16px;border-top:3px solid var(--amber)">
+      <div class="section-head">
+        <h2>🔨 낙하가 심야 블라인드 비밀 경매장 (제${auc.round}회)</h2>
+        <span class="muted-line">암흑 입찰자 <strong>${auc.bidderCount}명</strong> · 타인 입찰액 비공개 · 일차 정산 시 자동 낙찰</span>
+      </div>
+      <p style="margin:0 0 4px"><strong>${esc(auc.title)}</strong></p>
+      <p class="muted-line" style="margin:0 0 12px">${esc(auc.desc)} (최소 입찰가 ${auc.minBid.toLocaleString()}냥${me?.myBid ? ` · 내 현재 입찰가 ${me.myBid.toLocaleString()}냥` : ''})</p>
+      <form id="blindAuctionForm" class="chat-form">
+        <input type="number" name="amount" required min="${Math.max(auc.minBid, (me?.myBid || 0) + 10)}" value="${Math.max(auc.minBid, (me?.myBid || 0) + 50)}" style="max-width:180px">
+        <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>암흑 입찰 (에스크로 예치)</button>
+      </form>
+    </section>
+  `;
+}
+
+export function bindAuctionEvents(container, { callRpc, toast }) {
+  container.querySelector('#blindAuctionForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const amount = Number(new FormData(e.currentTarget).get('amount'));
+    const res = await callRpc('auction.bid', { amount });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+}
+
+/* ==================== 유명골목 전당포 카드 ==================== */
+export function renderPawnshopHtml(state, catalog) {
+  const me = state.me;
+  const loans = me?.myPawnLoans || [];
+  return `
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+      <h3>🏦 유명골목 전당포 (급전 담보 대출)</h3>
+      <p class="muted-line" style="margin-bottom:10px">현금이 급할 때 물품을 맡기고 시세의 75%를 즉시 대출합니다 (이자 12% · 3라운드 미상환 시 유찰).</p>
+      ${loans.length ? `
+        <div class="commodity-list" style="margin-bottom:10px">
+          ${loans.map((l) => `
+            <div class="pipe-row">
+              <span>${esc(l.itemName)} ×${l.qty} (만기 R${l.dueRound} · 상환 ${l.repayAmount.toLocaleString()}냥)</span>
+              <button type="button" class="btn-amber-sm" data-redeem-loan="${l.id}">상환·회수</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+      <form id="pawnPledgeForm" class="chat-form">
+        <select name="commodityId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
+          ${catalog.commodities.map((c) => `<option value="${c.id}">${esc(c.name)} (보유 ${me?.inventory?.[c.id] || 0})</option>`).join('')}
+        </select>
+        <input type="number" name="qty" value="1" min="1" max="20" style="max-width:72px">
+        <button type="submit" class="btn-ghost-sm" ${!me ? 'disabled' : ''}>급전 대출</button>
+      </form>
+    </div>
+  `;
+}
+
+export function bindPawnshopEvents(container, { callRpc, toast }) {
+  container.querySelector('#pawnPledgeForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const res = await callRpc('pawn.pledge', { commodityId: fd.get('commodityId'), qty: Number(fd.get('qty')) });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelectorAll('[data-redeem-loan]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('pawn.redeem', { loanId: btn.dataset.redeemLoan });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+}
+
+/* ==================== 익명 공중전화 카드 ==================== */
+export function renderPayphoneHtml(state) {
+  const me = state.me;
+  return `
+    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+      <h3>📞 뒷골목 익명 공중전화 (90냥)</h3>
+      <p class="muted-line" style="margin-bottom:10px">발신자 흔적 없이 전체 부두 무전과 찌라시판에 익명 루머·이간질·주가 찌라시를 살포합니다.</p>
+      <form id="payphoneForm" class="chat-form">
+        <input type="text" name="text" required maxlength="160" placeholder="예: 방금 3번 부두에서 백도 간부가 흑도랑 만나는 걸 봤다…">
+        <button type="submit" class="btn-danger-sm" ${!me ? 'disabled' : ''}>익명 발신 (90냥)</button>
+      </form>
+    </div>
+  `;
+}
+
+export function bindPayphoneEvents(container, { callRpc, toast }) {
+  container.querySelector('#payphoneForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const res = await callRpc('phone.rumor', { text: new FormData(form).get('text') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+}
