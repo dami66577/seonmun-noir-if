@@ -200,6 +200,19 @@ function tickClockAndTravel() {
   if (hospEl && hospUntil > now) {
     hospEl.textContent = fmtMMSS(hospUntil - now);
   }
+
+  const turfEnd = state?.noir?.turfWar?.endsAt || 0;
+  const turfEl = $('#turfCountdown');
+  if (turfEl && turfEnd > now) {
+    turfEl.textContent = fmtMMSS(turfEnd - now);
+  }
+
+  const mySide = state?.me?.side;
+  const purgeEnd = (mySide === 'baek' || mySide === 'heuk') ? (state?.noir?.purgeTrials?.[mySide]?.endsAt || 0) : 0;
+  const purgeEl = $('#purgeCountdown');
+  if (purgeEl && purgeEnd > now) {
+    purgeEl.textContent = fmtMMSS(purgeEnd - now);
+  }
 }
 
 function startClock() {
@@ -728,6 +741,17 @@ function renderHeaderAndTicker() {
   } else {
     banner.classList.add('hidden');
   }
+
+  const kfBar = $('#killFeedBar');
+  const latestKf = state.noir?.killFeed?.[0];
+  if (kfBar) {
+    if (latestKf) {
+      $('#killFeedText').textContent = latestKf.text;
+      kfBar.classList.remove('hidden');
+    } else {
+      kfBar.classList.add('hidden');
+    }
+  }
   $('#seasonChoiceBanner').classList.toggle('hidden', !state.me?.needsSectChoice);
 
   const gmBtn = $('#gmOpenBtn');
@@ -911,6 +935,55 @@ function renderJailBannerHtml() {
       </div>
     `;
   }
+  // 심야 항쟁(구역 전면전) 진행 중 긴급 배너
+  const tw = state?.noir?.turfWar;
+  if (tw && tw.endsAt > now) {
+    html += `
+      <div class="turf-banner" role="alert">
+        <div>
+          <strong>🔥 심야 항쟁 발발 — [${esc(tw.districtName)}] · 남은 시간 <span id="turfCountdown">${fmtMMSS(tw.endsAt - now)}</span></strong>
+          <p class="muted-line" style="margin:2px 0 0">
+            비무 강탈 <strong>AP 반값(1 AP)</strong> · 적 격파 시 구역 점령도 <strong>-18%</strong> ·
+            현재 킬스코어 <strong>백도 ${tw.baekKills} : 흑도 ${tw.heukKills}</strong> (승리 참전자 배당 +350냥)
+          </p>
+        </div>
+        <button type="button" id="goTurfWarBtn" class="btn-danger-sm">🔥 항쟁 부두로 집결</button>
+      </div>
+    `;
+  }
+
+  // 소속 진영 심야 숙청 재판(3분 실시간 투표) 진행 중 긴급 배너
+  const myTrial = (me.side === 'baek' || me.side === 'heuk') ? state?.noir?.purgeTrials?.[me.side] : null;
+  if (myTrial && myTrial.endsAt > now) {
+    html += `
+      <div class="turf-banner" style="border-color:var(--amber)" role="alert">
+        <div>
+          <strong>⚖️ 심야 숙청 재판 진행 중 — 피고인 [${esc(myTrial.targetName)}] · <span id="purgeCountdown">${fmtMMSS(myTrial.endsAt - now)}</span></strong>
+          <p class="muted-line" style="margin:2px 0 0">
+            혐의: "${esc(myTrial.reason)}" (발의: ${esc(myTrial.initiatorName)}) · 현재 찬성 <strong>${myTrial.yesCount}</strong> : 반대 <strong>${myTrial.noCount}</strong>
+          </p>
+        </div>
+        <div class="trade-controls">
+          <button type="button" class="btn-danger-sm" data-quick-purge="yes" ${myTrial.targetUserId === me.id ? 'disabled' : ''}>⚖️ 숙청 찬성</button>
+          <button type="button" class="btn-ghost-sm" data-quick-purge="no" ${myTrial.targetUserId === me.id ? 'disabled' : ''}>🛡️ 변호 반대</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // 피의 빚 (2시간 내 복수 표식)
+  const debts = (me.bloodDebts || []).filter((d) => d.expiresAt > now);
+  if (debts.length) {
+    html += `
+      <div class="revenge-banner">
+        <span>🩸 <strong>피의 빚 복수 표식 활성!</strong> ${debts.map((d) => `<strong>${esc(d.attackerName)}</strong>`).join(', ')}에게 복수 비무 시 <strong>공격력 +18% + 위자료 추가 회수</strong>!</span>
+        <div class="trade-controls">
+          ${debts.slice(0, 2).map((d) => `<button type="button" class="btn-danger-sm" data-revenge-duel="${d.attackerId}">🩸 ${esc(d.attackerName)} 복수전</button>`).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   // 오늘의 부두 밀수 지령 3종 (전부 수령 완료하면 깔끔하게 자동 숨김)
   const dm = me.dailyMissions;
   if (dm && !dm.allBonusClaimed) {
@@ -964,6 +1037,23 @@ function bindJailBannerEvents() {
   });
   tabViewport.querySelectorAll('[data-goto-tab]').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab));
+  });
+  tabViewport.querySelector('#goTurfWarBtn')?.addEventListener('click', async () => {
+    const tw = state?.noir?.turfWar;
+    if (!tw) return;
+    selectedDistrictId = tw.districtId;
+    const res = await callRpc('travel.start', { districtId: tw.districtId });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    renderHarborTab();
+  });
+  tabViewport.querySelectorAll('[data-quick-purge]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('purge.vote', { vote: btn.dataset.quickPurge });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  tabViewport.querySelectorAll('[data-revenge-duel]').forEach((btn) => {
+    btn.addEventListener('click', () => openDuelModal(btn.dataset.revengeDuel));
   });
 }
 

@@ -62,6 +62,11 @@ import {
   robPlayerCargo,
   saveDuelLoadout,
   healClinicPatient,
+  declareTurfWar,
+  startPurgeTrial,
+  votePurgeTrial,
+  settleExpiredNoirEvents,
+  pushKillFeed,
   buildPublicNoirSnapshot,
 } from './noirOps.js';
 
@@ -485,6 +490,10 @@ function detainUserOneHour(state, user, reason, headlineText) {
     quoteBy: user.displayName,
     authorName: '항만 특별검문반',
     authorSect: 'cheonggeom',
+  });
+  pushKillFeed(state, {
+    kind: 'jail',
+    text: `🚔 [유치장] ${user.displayName}, "설탕입니다!" 우기다 1시간 연행 (보석금 ${bail.toLocaleString()}냥)`,
   });
   return bail;
 }
@@ -1952,6 +1961,9 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
       bloodBrotherName: user.season.bloodBrotherId ? (state.users[user.season.bloodBrotherId]?.displayName || '') : '',
       betrayerMark: Boolean(user.season.betrayerMark),
       customsImmunityUntil: user.season.customsImmunityUntil || 0,
+      bloodDebts: Object.entries(user.season.bloodDebts || {})
+        .filter(([, v]) => v && v.expiresAt > Date.now())
+        .map(([attackerId, v]) => ({ attackerId, attackerName: v.attackerName, expiresAt: v.expiresAt })),
       dailyMissions: ensureDailyMissions(state, user),
       myBid: state.noir?.auction?.bids?.[user.id]?.amount || 0,
       myPawnLoans: (state.noir?.pawnLoans || []).filter((l) => l.userId === user.id),
@@ -2175,8 +2187,15 @@ export function handleNoirOp(state, user, op, payload) {
     case 'rob.player': return robPlayerCargo(state, user, payload, helpers);
     case 'duel.loadout': return saveDuelLoadout(state, user, payload);
     case 'clinic.heal': return healClinicPatient(state, user, payload, helpers);
+    case 'turf.declare': return declareTurfWar(state, user, payload, helpers);
+    case 'purge.start': return startPurgeTrial(state, user, payload, helpers);
+    case 'purge.vote': return votePurgeTrial(state, user, payload, helpers);
     default: return { ok: false, error: '알 수 없는 조직 작전입니다.' };
   }
+}
+
+export function tickExpiredNoirEvents(state) {
+  return settleExpiredNoirEvents(state, { addNews, addSystemChat, pushDm, detainUserOneHour });
 }
 
 /** 운영자(GM) 5탭 통합 관제 액션 */

@@ -64,6 +64,9 @@ export function createInitialNoirState() {
     bounties: [], // { id, targetUserId, targetName, targetSect, amount, reason, posters: [], createdAt }
     oathRequests: [], // { id, fromId, fromName, toId, toName, createdAt }
     pawnLoans: [], // { id, userId, commodityId, itemName, qty, principal, repayAmount, dueRound, createdAt }
+    turfWar: null, // { id, districtId, districtName, startedByName, startedSide, startedAt, endsAt, baekKills, heukKills, participants: { baek: [], heuk: [] } }
+    purgeTrials: { baek: null, heuk: null }, // { id, side, targetUserId, targetName, targetSect, initiatorId, initiatorName, reason, startedAt, endsAt, yesVotes: [], noVotes: [] }
+    killFeed: [], // 최근 8건 실시간 느와르 사건 속보
     auction: {
       id: makeId('auc'),
       round: 1,
@@ -86,8 +89,19 @@ export function ensureNoirState(state) {
   if (!Array.isArray(n.bounties)) n.bounties = [];
   if (!Array.isArray(n.oathRequests)) n.oathRequests = [];
   if (!Array.isArray(n.pawnLoans)) n.pawnLoans = [];
+  if (n.turfWar === undefined) n.turfWar = null;
+  if (!n.purgeTrials) n.purgeTrials = { baek: null, heuk: null };
+  if (!Array.isArray(n.killFeed)) n.killFeed = [];
   if (!n.auction) n.auction = createInitialNoirState().auction;
   return n;
+}
+
+export function pushKillFeed(state, { kind = 'blood', text }) {
+  const n = ensureNoirState(state);
+  const clean = cleanText(text, 140);
+  if (!clean) return;
+  n.killFeed.unshift({ id: makeId('kf'), kind, text: clean, at: Date.now() });
+  if (n.killFeed.length > 8) n.killFeed.length = 8;
 }
 
 export function resetNoirForNewSeason(state) {
@@ -493,6 +507,7 @@ export function betrayBloodOath(state, user, helpers) {
   user.season.bloodBrotherId = null;
   partner.season.bloodBrotherId = null;
   user.season.betrayerMark = true;
+  pushKillFeed(state, { kind: 'betray', text: `🔪 [배신] ${user.displayName}, 의형제 ${partner.displayName} 등 뒤에 칼 꽂고 ${stolen.toLocaleString()}냥 탈취!` });
 
   helpers.pushDm(state, partner.id, {
     fromId: user.id,
@@ -727,12 +742,15 @@ export function saveDuelLoadout(state, user, payload) {
 
 export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, helpers) {
   const now = Date.now();
+  const n = ensureNoirState(state);
+  const myDistId = robber.season.currentDistrictId || 'hwahu_bakery';
+  const isTurfZone = Boolean(n.turfWar && n.turfWar.endsAt > now && n.turfWar.districtId === myDistId);
+  const apCost = isTurfZone ? 1 : 2;
   if (robber.season.detainedUntil > now) return { ok: false, error: '유치장 수감 중에는 1:1 비무 강탈을 할 수 없습니다.' };
   if (robber.season.hospitalUntil > now) return { ok: false, error: '입원 중에는 비무 강탈을 할 수 없습니다.' };
   if (robber.season.travel) return { ok: false, error: '항로 이동이 끝난 뒤 결투를 걸 수 있습니다.' };
-  if (robber.season.ap < 2) return { ok: false, error: '1:1 비무 강탈전에는 AP 2가 필요합니다.' };
+  if (robber.season.ap < apCost) return { ok: false, error: `1:1 비무 강탈전에는 AP ${apCost}이 필요합니다.${isTurfZone ? ' (항쟁 구역 반값 적용)' : ''}` };
 
-  const myDistId = robber.season.currentDistrictId || 'hwahu_bakery';
   const distMeta = DISTRICT_MAP[myDistId];
   if (distMeta?.isSanctuary) {
     return { ok: false, error: '중립 성지(화후 양과자점·백약의원 거리)는 불가침 구역입니다. 여기서는 비무 강탈을 걸 수 없습니다.' };
@@ -756,7 +774,12 @@ export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, h
     return { ok: false, error: `${target.displayName}님은 방금 결투를 치러 경호 경계 중입니다 (${mins}분 보호).` };
   }
 
-  robber.season.ap -= 2;
+  // 피의 빚 (2시간 내 복수전 시 공격 위력 +18% 분노 보정)
+  if (!robber.season.bloodDebts) robber.season.bloodDebts = {};
+  const activeDebt = robber.season.bloodDebts[target.id];
+  const isRevenge = Boolean(activeDebt && activeDebt.expiresAt > now);
+
+  robber.season.ap -= apCost;
 
   const atkLoadout = normalizeDuelLoadout({ tactic, slots }, robber.season.sectId);
   const defLoadout = normalizeDuelLoadout(target.season.duelLoadout, target.season.sectId);
@@ -783,7 +806,7 @@ export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, h
   let atkHp = atkMaxHp;
   let defHp = defMaxHp;
 
-  const atkPow = (18 + atkRank * 4) * (atkSect?.attackMult || 1.0);
+  const atkPow = (18 + atkRank * 4) * (atkSect?.attackMult || 1.0) * (isRevenge ? 1.18 : 1.0);
   const defPow = (18 + defRank * 4) * (defSect?.defendMult || 1.0);
 
   // 작전 상성 판정 (+22% 위력)
@@ -838,10 +861,35 @@ export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, h
     districtName: distMeta.shortName,
     attacker: { name: robber.displayName, sectName: atkSect?.name || '', tactic: atkTactic.name, maxHp: atkMaxHp, endHp: atkHp, kitUsed: atkKitUsed },
     defender: { name: target.displayName, sectName: defSect?.name || '', tactic: defTactic.name, maxHp: defMaxHp, endHp: defHp, kitUsed: defKitUsed },
-    tacticEdge: atkTacticMult > 1 ? '도전자 작전 우세 (+22%)' : defTacticMult > 1 ? '방어자 작전 우세 (+22%)' : '작전 호각',
+    tacticEdge: `${atkTacticMult > 1 ? '도전자 작전 우세 (+22%)' : defTacticMult > 1 ? '방어자 작전 우세 (+22%)' : '작전 호각'}${isRevenge ? ' · 🩸피의 빚 분노(+18%)' : ''}${isTurfZone ? ' · 🔥항쟁 구역' : ''}`,
     rounds,
     attackerWon,
+    isRevenge,
+    isTurfZone,
     lootDesc: '',
+  };
+
+  const applyTurfKill = (winner, loser) => {
+    if (!isTurfZone || !n.turfWar) return '';
+    const wSide = SECT_MAP[winner.season.sectId]?.side;
+    const lSide = SECT_MAP[loser.season.sectId]?.side;
+    if ((wSide !== 'baek' && wSide !== 'heuk') || wSide === lSide) return '';
+    const d = state.districts?.[n.turfWar.districtId];
+    if (d) {
+      if (wSide === 'baek') {
+        d.baekScore = Math.min(100, (d.baekScore || 50) + 15);
+        d.heukScore = Math.max(0, (d.heukScore || 50) - 18);
+        if (d.baekScore > d.heukScore + 8) d.owner = 'baek';
+      } else {
+        d.heukScore = Math.min(100, (d.heukScore || 50) + 15);
+        d.baekScore = Math.max(0, (d.baekScore || 50) - 18);
+        if (d.heukScore > d.baekScore + 8) d.owner = 'heuk';
+      }
+    }
+    if (wSide === 'baek') n.turfWar.baekKills += 1;
+    else n.turfWar.heukKills += 1;
+    if (!n.turfWar.participants[wSide].includes(winner.id)) n.turfWar.participants[wSide].push(winner.id);
+    return ' · 🔥 항쟁 격파(적 점령 -18%)!';
   };
 
   if (!attackerWon) {
@@ -853,6 +901,13 @@ export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, h
     target.season.fame += 30;
     robber.season.hospitalUntil = now + 1000 * 60 * hospMins;
     robber.season.hospitalReason = `${distMeta.shortName} 1:1 비무에서 ${target.displayName}님에게 ${isKo ? '기혈 0 완패(KO)' : '패배'}해 들것에 실려 백약의원으로 후송되었습니다.`;
+    if (!robber.season.bloodDebts) robber.season.bloodDebts = {};
+    robber.season.bloodDebts[target.id] = { attackerName: target.displayName, expiresAt: now + 2 * 60 * 60 * 1000 };
+    const turfNote = applyTurfKill(target, robber);
+    pushKillFeed(state, {
+      kind: isTurfZone ? 'turf' : 'blood',
+      text: `${isTurfZone ? '🔥 [항쟁]' : '🩸 [역관광]'} ${target.displayName}, ${robber.displayName} 피떡 제압 → 백약의원 ${hospMins}분 후송!${turfNote}`,
+    });
     helpers.pushDm(state, target.id, {
       fromId: robber.id,
       fromName: robber.displayName,
@@ -914,13 +969,30 @@ export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, h
     }
   }
 
+  if (isRevenge) {
+    const revengeBonus = Math.min(350, Math.round((target.season.silver || 0) * 0.12));
+    if (revengeBonus > 0) {
+      target.season.silver -= revengeBonus;
+      robber.season.silver += revengeBonus;
+      lootDesc += ` + 🩸복수 위자료 ${revengeBonus.toLocaleString()}냥`;
+    }
+    delete robber.season.bloodDebts[target.id];
+  }
+
   duelReport.lootDesc = lootDesc;
   duelReport.targetHospitalMins = targetHospMins;
   target.season.hospitalUntil = now + 1000 * 60 * targetHospMins;
   target.season.hospitalReason = `${distMeta.shortName} 1:1 비무에서 ${robber.displayName}님에게 ${isTargetKo ? '기혈 0 완패(KO)' : '패배'}해 들것에 실려 백약의원으로 후송되었습니다.`;
   target.season.robShieldUntil = now + 1000 * 60 * (targetHospMins + 10);
+  if (!target.season.bloodDebts) target.season.bloodDebts = {};
+  target.season.bloodDebts[robber.id] = { attackerName: robber.displayName, expiresAt: now + 2 * 60 * 60 * 1000 };
   robber.season.heat = Math.min(100, (robber.season.heat || 0) + 18);
-  robber.season.fame += 35;
+  robber.season.fame += isRevenge ? 55 : 35;
+  const turfWinNote = applyTurfKill(robber, target);
+  pushKillFeed(state, {
+    kind: isRevenge ? 'revenge' : isTurfZone ? 'turf' : 'blood',
+    text: `${isRevenge ? '🩸 [피의 복수]' : isTurfZone ? '🔥 [항쟁]' : '⚔️ [비무]'} ${robber.displayName}, ${target.displayName} 눕혀 백약의원 직행 (${lootDesc})${turfWinNote}`,
+  });
 
   helpers.pushDm(state, target.id, {
     fromId: robber.id,
@@ -1017,14 +1089,268 @@ export function healClinicPatient(state, actor, { targetUserId, mode }, helpers)
   return { ok: true, message: `🍵 [백약 청심탕]으로 ${target.displayName}님을 퇴원시켰습니다! (+명성 20)` };
 }
 
+/* ==================== ⑦ 심야 항쟁(구역 전면전 15분) & ⑧ 심야 숙청 재판(3분 투표) ==================== */
+export function declareTurfWar(state, user, { districtId }, helpers) {
+  const n = ensureNoirState(state);
+  const now = Date.now();
+  const sect = SECT_MAP[user.season.sectId];
+  if (!sect || (sect.side !== 'baek' && sect.side !== 'heuk')) {
+    return { ok: false, error: '백도 연합 또는 흑도 연합 소속만 심야 항쟁을 선포할 수 있습니다.' };
+  }
+  if (n.turfWar && n.turfWar.endsAt > now) {
+    const mins = Math.ceil((n.turfWar.endsAt - now) / 60000);
+    return { ok: false, error: `이미 ${n.turfWar.districtName}에서 심야 항쟁이 진행 중입니다 (${mins}분 남음).` };
+  }
+  const distMeta = DISTRICT_MAP[districtId];
+  if (!distMeta || distMeta.isSanctuary) {
+    return { ok: false, error: '중립 성지에는 항쟁을 선포할 수 없습니다.' };
+  }
+  const isBoss = n.bosses[sect.side] === user.id;
+  const cost = isBoss ? 100 : 200;
+  if (user.season.silver < cost) {
+    return { ok: false, error: `항쟁 선포 군자금 ${cost}냥이 부족합니다.` };
+  }
+  user.season.silver -= cost;
+  n.turfWar = {
+    id: makeId('turf'),
+    districtId: distMeta.id,
+    districtName: distMeta.shortName || distMeta.name,
+    startedByName: user.displayName,
+    startedSide: sect.side,
+    startedAt: now,
+    endsAt: now + 15 * 60 * 1000,
+    baekKills: 0,
+    heukKills: 0,
+    participants: { baek: sect.side === 'baek' ? [user.id] : [], heuk: sect.side === 'heuk' ? [user.id] : [] },
+  };
+  const sideLabel = sect.side === 'baek' ? '백도 연합' : '흑도 연합';
+  const msg = `🔥 [심야 항쟁 선포] ${sideLabel} ${user.displayName}, ${distMeta.shortName}에 15분 전면 항쟁 선포! (비무 AP 반값 · 격파 시 점령 -18%)`;
+  pushKillFeed(state, { kind: 'turf', text: msg });
+  helpers.addSystemChat(state, 'all', msg, user.season.sectId);
+  helpers.addNews(state, {
+    category: '항쟁',
+    headline: `${distMeta.shortName} 심야 전면 항쟁 선포 — 비무 AP 반값 · 피의 쟁탈전 돌입!`,
+    subhead: `${sideLabel} ${user.displayName} 선포 · 15분간 적 격파 시 구역 점령도 -18% 직격`,
+    body: `${distMeta.name} 일대에 붉은 신호탄이 올랐다. 양 진영 조직원들이 1:1 비무를 위해 속속 집결하고 있다.`,
+    quote: '오늘 밤 이 부두의 주인을 칼끝으로 가린다.',
+    quoteBy: user.displayName,
+    authorName: '흑야판 속보부',
+    authorSect: user.season.sectId,
+  });
+  return { ok: true, message: `🔥 ${distMeta.shortName}에 15분 심야 항쟁을 선포했습니다! (비무 AP 1로 반값 적용)` };
+}
+
+export function startPurgeTrial(state, user, { targetUserId, reason }, helpers) {
+  const n = ensureNoirState(state);
+  const now = Date.now();
+  const sect = SECT_MAP[user.season.sectId];
+  if (!sect || (sect.side !== 'baek' && sect.side !== 'heuk')) {
+    return { ok: false, error: '백도 연합 또는 흑도 연합 소속만 내부 숙청 재판을 열 수 있습니다.' };
+  }
+  const existing = n.purgeTrials[sect.side];
+  if (existing && existing.endsAt > now) {
+    return { ok: false, error: `이미 ${existing.targetName}에 대한 심야 숙청 재판이 진행 중입니다.` };
+  }
+  const target = state.users[targetUserId];
+  if (!target || target.id === user.id || target.banned) {
+    return { ok: false, error: '숙청 재판에 회부할 같은 진영 인물을 선택해 주세요.' };
+  }
+  if (SECT_MAP[target.season.sectId]?.side !== sect.side) {
+    return { ok: false, error: '같은 진영 구성원만 내부 숙청 재판에 회부할 수 있습니다.' };
+  }
+  const cost = 200;
+  if (user.season.silver < cost) return { ok: false, error: `숙청 재판 소집비 ${cost}냥이 부족합니다.` };
+  user.season.silver -= cost;
+
+  const cleanReason = cleanText(reason || '이중 스파이 및 내부 배신 혐의', 48);
+  const trial = {
+    id: makeId('purge'),
+    side: sect.side,
+    targetUserId: target.id,
+    targetName: target.displayName,
+    targetSect: SECT_MAP[target.season.sectId]?.name || '',
+    initiatorId: user.id,
+    initiatorName: user.displayName,
+    reason: cleanReason,
+    startedAt: now,
+    endsAt: now + 3 * 60 * 1000,
+    yesVotes: [user.id],
+    noVotes: [],
+  };
+  n.purgeTrials[sect.side] = trial;
+  const sideLabel = sect.side === 'baek' ? '백도 연합' : '흑도 연합';
+  const msg = `⚖️ [${sideLabel} 심야 숙청 재판] ${user.displayName} → ${target.displayName} 회부 ("${cleanReason}") · 3분 실시간 찬반 투표!`;
+  pushKillFeed(state, { kind: 'purge', text: msg });
+  helpers.addSystemChat(state, sect.side, msg, user.season.sectId);
+  helpers.pushDm(state, target.id, {
+    fromId: user.id,
+    fromName: user.displayName,
+    fromSect: user.season.sectId,
+    toName: target.displayName,
+    text: `⚖️ 내부 숙청 재판에 회부되었습니다! 사유: "${cleanReason}". 3분 안에 진영 무전에서 결백을 호소하세요!`,
+  });
+  return { ok: true, trial, message: `⚖️ ${target.displayName}님을 3분 실시간 심야 숙청 재판에 회부했습니다!` };
+}
+
+function finalizePurgeTrial(state, side, helpers) {
+  const n = ensureNoirState(state);
+  const trial = n.purgeTrials[side];
+  if (!trial) return null;
+  n.purgeTrials[side] = null;
+
+  const target = state.users[trial.targetUserId];
+  const passed = trial.yesVotes.length > trial.noVotes.length;
+  const sideLabel = side === 'baek' ? '백도 연합' : '흑도 연합';
+
+  if (!target || !passed) {
+    if (target) target.season.fame += 20;
+    const msg = `⚖️ [${sideLabel} 숙청 부결] ${trial.targetName} 무죄 방면! (찬성 ${trial.yesVotes.length} : 반대 ${trial.noVotes.length})`;
+    pushKillFeed(state, { kind: 'purge', text: msg });
+    helpers.addSystemChat(state, side, msg);
+    return { passed: false, msg };
+  }
+
+  const confiscated = Math.min(1500, Math.round((target.season.silver || 0) * 0.25));
+  target.season.silver = Math.max(0, (target.season.silver || 0) - confiscated);
+  target.season.hospitalUntil = Date.now() + 30 * 60 * 1000;
+  target.season.hospitalReason = `${sideLabel} 심야 숙청 재판 가결(찬성 ${trial.yesVotes.length}:반대 ${trial.noVotes.length})로 보복 구타 후 백약의원 30분 후송!`;
+
+  const wasRealSpy = Boolean(target.season.isSpy);
+  if (wasRealSpy) {
+    target.season.isSpy = false;
+    target.season.spyForSide = null;
+    target.season.spySuspicion = 0;
+    for (const vid of trial.yesVotes) {
+      const voter = state.users[vid];
+      if (voter && !voter.banned) {
+        voter.season.silver += 250;
+        voter.season.fame += 35;
+      }
+    }
+    const msg = `⚖️ [${sideLabel} 진짜 밀정 숙청 성공!] ${trial.targetName}은 적 스파이였다! 은화 ${confiscated.toLocaleString()}냥 몰수 + 찬성파 전원 포상 250냥!`;
+    pushKillFeed(state, { kind: 'purge', text: msg });
+    helpers.addSystemChat(state, 'all', msg);
+    helpers.addNews(state, {
+      category: '숙청',
+      headline: `[숙청 적중] ${sideLabel}, 진짜 밀정 ${trial.targetName} 바다에 던졌다!`,
+      subhead: `찬성 ${trial.yesVotes.length} : 반대 ${trial.noVotes.length} 가결 — 몰수 ${confiscated.toLocaleString()}냥 & 찬성파 포상`,
+      body: `심야 청문회 끝에 이중첩자 ${trial.targetName}의 정체가 만천하에 드러났다.`,
+      authorName: '흑야판 정치부',
+      authorSect: target.season.sectId,
+    });
+    return { passed: true, wasRealSpy: true, msg };
+  }
+
+  const initUser = state.users[trial.initiatorId];
+  if (initUser) initUser.season.fame = Math.max(0, (initUser.season.fame || 0) - 20);
+  const hiddenSpy = Object.values(state.users).find((u) => !u.banned && u.season?.isSpy && SECT_MAP[u.season.sectId]?.side === side);
+  if (hiddenSpy) hiddenSpy.season.silver += 250;
+
+  const msg = `⚖️ [${sideLabel} 오인 숙청 파문!] ${trial.targetName}은 결백한 동문이었다! 조직 내분 폭발 (찬성 ${trial.yesVotes.length} : 반대 ${trial.noVotes.length})`;
+  pushKillFeed(state, { kind: 'purge', text: msg });
+  helpers.addSystemChat(state, 'all', msg);
+  helpers.addNews(state, {
+    category: '내분',
+    headline: `[마녀사냥 참사] ${sideLabel}, 무고한 동문 ${trial.targetName} 숙청 — 진짜 밀정은 웃었다!`,
+    subhead: `결백한 동문 백약의원 30분 후송 · 발의자 ${trial.initiatorName} 체면 추락`,
+    body: `${sideLabel} 내부 숙청 재판이 엉뚱한 희생자를 낳으며 조직 결속력이 크게 흔들리고 있다.`,
+    authorName: '흑야판 정치부',
+    authorSect: target.season.sectId,
+  });
+  return { passed: true, wasRealSpy: false, msg };
+}
+
+export function votePurgeTrial(state, user, { vote }, helpers) {
+  const n = ensureNoirState(state);
+  const sect = SECT_MAP[user.season.sectId];
+  if (!sect || (sect.side !== 'baek' && sect.side !== 'heuk')) {
+    return { ok: false, error: '해당 진영 구성원만 투표할 수 있습니다.' };
+  }
+  const trial = n.purgeTrials[sect.side];
+  if (!trial) return { ok: false, error: '진행 중인 숙청 재판이 없습니다.' };
+  if (trial.targetUserId === user.id) {
+    return { ok: false, error: '피고인은 자기 숙청 투표에 참여할 수 없습니다. 무전실에서 결백을 호소하세요!' };
+  }
+  const choice = vote === 'no' ? 'no' : 'yes';
+  trial.yesVotes = trial.yesVotes.filter((id) => id !== user.id);
+  trial.noVotes = trial.noVotes.filter((id) => id !== user.id);
+  if (choice === 'yes') trial.yesVotes.push(user.id);
+  else trial.noVotes.push(user.id);
+
+  const totalVotes = trial.yesVotes.length + trial.noVotes.length;
+  if (totalVotes >= 3 && trial.yesVotes.length > trial.noVotes.length) {
+    const res = finalizePurgeTrial(state, sect.side, helpers);
+    return { ok: true, finalized: true, message: res?.msg || '숙청 재판이 가결되어 즉시 집행되었습니다!' };
+  }
+  if (Date.now() >= trial.endsAt) {
+    const res = finalizePurgeTrial(state, sect.side, helpers);
+    return { ok: true, finalized: true, message: res?.msg || '숙청 재판이 마감되었습니다.' };
+  }
+  return {
+    ok: true,
+    message: `⚖️ 숙청 재판 [${choice === 'yes' ? '찬성(숙청)' : '반대(변호)'}] 투표 완료! (현재 찬성 ${trial.yesVotes.length} : 반대 ${trial.noVotes.length})`,
+  };
+}
+
+/** 만료된 심야 항쟁·숙청 재판 자동 정산 */
+export function settleExpiredNoirEvents(state, helpers) {
+  const n = ensureNoirState(state);
+  const now = Date.now();
+  let changed = false;
+
+  if (n.turfWar && n.turfWar.endsAt <= now) {
+    const tw = n.turfWar;
+    n.turfWar = null;
+    const d = state.districts?.[tw.districtId];
+    const winSide = tw.baekKills > tw.heukKills ? 'baek' : tw.heukKills > tw.baekKills ? 'heuk' : (d?.owner === 'heuk' ? 'heuk' : 'baek');
+    const winners = tw.participants?.[winSide] || [];
+    for (const uid of winners) {
+      const u = state.users[uid];
+      if (u && !u.banned) {
+        u.season.silver += 350;
+        u.season.fame += 40;
+      }
+    }
+    const label = winSide === 'baek' ? '백도 연합' : '흑도 연합';
+    const msg = `🏁 [항쟁 종료] ${tw.districtName} 심야 항쟁 — ${label} 승리! (백도 ${tw.baekKills}킬 vs 흑도 ${tw.heukKills}킬 · 참전자 배당 +350냥)`;
+    pushKillFeed(state, { kind: 'turf', text: msg });
+    helpers.addSystemChat(state, 'all', msg);
+    changed = true;
+  }
+
+  for (const side of ['baek', 'heuk']) {
+    if (n.purgeTrials[side] && n.purgeTrials[side].endsAt <= now) {
+      finalizePurgeTrial(state, side, helpers);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /** 스냅샷용 공개 느와르 상태 (밀정 신분·블라인드 입찰액은 절대 노출 금지!) */
 export function buildPublicNoirSnapshot(state) {
   const n = ensureNoirState(state);
+  const now = Date.now();
   const bossObj = (side) => {
     const uid = n.bosses[side];
     const u = uid ? state.users[uid] : null;
     return u && !u.banned ? { userId: u.id, displayName: u.displayName, sectName: SECT_MAP[u.season.sectId]?.name || '' } : null;
   };
+  const pubTrial = (t) =>
+    t && t.endsAt > now
+      ? {
+          id: t.id,
+          side: t.side,
+          targetUserId: t.targetUserId,
+          targetName: t.targetName,
+          targetSect: t.targetSect,
+          initiatorName: t.initiatorName,
+          reason: t.reason,
+          endsAt: t.endsAt,
+          yesCount: t.yesVotes.length,
+          noCount: t.noVotes.length,
+        }
+      : null;
   return {
     bosses: { baek: bossObj('baek'), heuk: bossObj('heuk') },
     rallyDistrict: n.rallyDistrict,
@@ -1032,6 +1358,23 @@ export function buildPublicNoirSnapshot(state) {
       baek: n.coups.baek ? { count: n.coups.baek.supporters.length, targetBossId: n.coups.baek.targetBossId } : null,
       heuk: n.coups.heuk ? { count: n.coups.heuk.supporters.length, targetBossId: n.coups.heuk.targetBossId } : null,
     },
+    turfWar: n.turfWar && n.turfWar.endsAt > now
+      ? {
+          id: n.turfWar.id,
+          districtId: n.turfWar.districtId,
+          districtName: n.turfWar.districtName,
+          startedByName: n.turfWar.startedByName,
+          startedSide: n.turfWar.startedSide,
+          endsAt: n.turfWar.endsAt,
+          baekKills: n.turfWar.baekKills,
+          heukKills: n.turfWar.heukKills,
+        }
+      : null,
+    purgeTrials: {
+      baek: pubTrial(n.purgeTrials?.baek),
+      heuk: pubTrial(n.purgeTrials?.heuk),
+    },
+    killFeed: (n.killFeed || []).slice(0, 8),
     bounties: n.bounties.slice(0, 20),
     auction: n.auction
       ? {

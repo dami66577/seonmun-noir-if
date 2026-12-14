@@ -504,6 +504,42 @@ test('선문야사 시즌 1 실시간 API 무가입 연동 로그인 및 전용 
     assert.equal(duelCard.ok, true);
     assert.equal(duelCard.card.data.edition, '完勝');
 
+    // 8. 심야 항쟁(구역 전면전) 선포 + 심야 숙청 재판 개시/투표 + 킬피드 검증
+    const turfRes = await c.call('turf.declare', { districtId: 'hanbing' });
+    assert.equal(turfRes.ok, true);
+    assert.equal(srv.state.noir.turfWar.districtId, 'hanbing');
+    assert.ok(srv.state.noir.killFeed.length >= 1);
+
+    // 같은 백도 진영 유저 2명 추가해 3분 숙청 재판(찬성 2 : 반대 1 -> 즉시 가결 집행!) 검증
+    const c2 = await connectClient(wsUrl);
+    const r2 = await c2.call('auth.register', { username: 'baek_mate2', displayName: '청검둘', password: 'password123', sectId: 'hwayang', inviteCode: 'NOIR-S1-OPEN' });
+    assert.equal(r2.ok, true);
+    const c3 = await connectClient(wsUrl);
+    const r3 = await c3.call('auth.register', { username: 'baek_mate3', displayName: '운각셋', password: 'password123', sectId: 'ungak', inviteCode: 'NOIR-S1-OPEN' });
+    assert.equal(r3.ok, true);
+    const c4 = await connectClient(wsUrl);
+    const r4 = await c4.call('auth.register', { username: 'baek_spy4', displayName: '수상한넷', password: 'password123', sectId: 'jaha', inviteCode: 'NOIR-S1-OPEN' });
+    assert.equal(r4.ok, true);
+
+    const spyEnlist = await c4.call('spy.enlist');
+    assert.equal(spyEnlist.ok, true);
+
+    const purgeStart = await c.call('purge.start', { targetUserId: r4.userId, reason: '한빙부두 밀정 의심' });
+    assert.equal(purgeStart.ok, true);
+    assert.equal(srv.state.noir.purgeTrials.baek.targetUserId, r4.userId);
+
+    const voteNo = await c2.call('purge.vote', { vote: 'no' });
+    assert.equal(voteNo.ok, true);
+    const voteYes = await c3.call('purge.vote', { vote: 'yes' });
+    assert.equal(voteYes.ok, true);
+    assert.equal(voteYes.finalized, true);
+    assert.equal(srv.state.noir.purgeTrials.baek, null);
+    assert.equal(srv.state.users[r4.userId].season.isSpy, false);
+    assert.ok(srv.state.users[r4.userId].season.hospitalUntil > Date.now());
+
+    c2.ws.close();
+    c3.ws.close();
+    c4.ws.close();
     c.ws.close();
   } finally {
     await srv.close();

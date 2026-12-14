@@ -296,6 +296,7 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       const isHover = hoverDistId === d.id;
       const isHere = !travel && me?.currentDistrictId === d.id;
       const isCustoms = ds?.customsAlert || st?.market?.customsDistrictId === d.id;
+      const isTurf = st?.noir?.turfWar?.districtId === d.id;
       const isRally = st?.noir?.rallyDistrict?.baek === d.id || st?.noir?.rallyDistrict?.heuk === d.id;
       const hereCount = (st?.roster || []).filter((u) => u.currentDistrictId === d.id).length;
 
@@ -329,6 +330,17 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       const center = proj.tileToScreen(d.tileX + d.tileW / 2, d.tileY + d.tileH / 2);
       const labelPos = toCanvas(center.x, center.y - bHeight - 10, w, h);
 
+      // 심야 항쟁 붉은 펄스 네온 링
+      if (isTurf) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 72, 66, ${0.55 + pulse * 0.45})`;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(labelPos.x, labelPos.y + 14, (24 + pulse * 14) * cam.zoom, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // 불시검문 세관 경광등 링
       if (isCustoms) {
         ctx.save();
@@ -352,7 +364,7 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       }
 
       // 구역 명패
-      const tag = `${d.shortName}${hereCount ? ` (${hereCount})` : ''}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
+      const tag = `${isTurf ? '🔥항쟁 ' : ''}${d.shortName}${hereCount ? ` (${hereCount})` : ''}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
       ctx.font = `700 ${Math.max(10, Math.round(11.5 * Math.min(1.2, cam.zoom)))}px "Noto Sans KR", sans-serif`;
       const tw = ctx.measureText(tag).width + 12;
       const th = 20;
@@ -369,6 +381,21 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       ctx.textBaseline = 'middle';
       ctx.fillText(tag, labelPos.x, labelPos.y + 0.5);
     }
+
+    // 야간 항구 느와르 대각선 빗줄기 오버레이 (28줄 초경량)
+    ctx.save();
+    ctx.strokeStyle = st?.noir?.turfWar ? 'rgba(255, 165, 150, 0.16)' : 'rgba(164, 210, 232, 0.14)';
+    ctx.lineWidth = 1;
+    const rainShift = (ts * 0.24) % h;
+    ctx.beginPath();
+    for (let i = 0; i < 28; i += 1) {
+      const rx = ((i * 97 + ts * 0.05) % (w + 40)) - 20;
+      const ry = (i * 53 + rainShift) % h;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 5, ry + 16);
+    }
+    ctx.stroke();
+    ctx.restore();
 
     if (!document.hidden) {
       rafId = requestAnimationFrame(drawFrame);

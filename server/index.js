@@ -51,6 +51,7 @@ import {
   payBail,
   rescueDetainee,
   tickMarketPrices,
+  tickExpiredNoirEvents,
   handleNoirOp,
   publishIntelArticle,
   createMarketOrder,
@@ -741,7 +742,10 @@ export function createNoirServer(options = {}) {
         type === 'pawn.redeem' ||
         type === 'rob.player' ||
         type === 'duel.loadout' ||
-        type === 'clinic.heal'
+        type === 'clinic.heal' ||
+        type === 'turf.declare' ||
+        type === 'purge.start' ||
+        type === 'purge.vote'
       ) {
         const res = handleNoirOp(state, user, type, payload);
         if (!res.ok) return reply(res);
@@ -964,15 +968,17 @@ export function createNoirServer(options = {}) {
     });
   }
 
-  // 자동 시세 출렁임 틱 (기본 45초마다 실시간 주식판 경량 시세 틱 갱신 — 접속자 0명 시 완전 절전!)
+  // 자동 시세 출렁임 틱 + 만료된 심야 항쟁/숙청 재판 자동 정산 (접속자 0명 시 완전 절전!)
   const marketTickSec = Number(env.MARKET_TICK_SECONDS ?? 45);
   let marketTimer = null;
   if (Number.isFinite(marketTickSec) && marketTickSec >= 5) {
     marketTimer = setInterval(() => {
       if (clients.size === 0) return; // 접속자 0명일 때는 CPU/디스크 완전 절전!
       tickMarketPrices(state);
+      const noirSettled = tickExpiredNoirEvents(state);
       storage.scheduleSave(5000);
-      broadcastMarketTick();
+      if (noirSettled) broadcastState();
+      else broadcastMarketTick();
     }, marketTickSec * 1000);
     marketTimer.unref?.();
   }

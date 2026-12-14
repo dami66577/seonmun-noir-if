@@ -30,8 +30,73 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
 
   const bounties = noir.bounties || [];
   const incomingOaths = me?.incomingOaths || [];
+  const turfWar = noir.turfWar || null;
+  const myTrial = (mySide === 'baek' || mySide === 'heuk') ? noir.purgeTrials?.[mySide] : null;
+  const killFeed = noir.killFeed || [];
 
   container.innerHTML = `
+    <div class="grid-equal" style="margin-bottom:16px">
+      <!-- 🔥 심야 항쟁(구역 전면전 15분) -->
+      <section class="panel" style="border-top:3px solid var(--seal)">
+        <div class="section-head">
+          <h2>🔥 심야 항쟁 (15분 구역 전면전)</h2>
+          <span class="muted-line">${turfWar ? `진행 중: ${esc(turfWar.districtName)}` : '휴전 중'}</span>
+        </div>
+        ${turfWar ? `
+          <div class="intel-callout" style="margin-bottom:10px">
+            <strong>🔥 [${esc(turfWar.districtName)}] 항쟁 진행 중!</strong> (선포: ${esc(turfWar.startedByName)})<br>
+            현재 킬스코어 <strong>백도 ${turfWar.baekKills} : 흑도 ${turfWar.heukKills}</strong> · 항쟁 부두 비무 <strong>AP 1 (반값)</strong> · 적 격파 시 구역 점령 <strong>-18%</strong>!
+          </div>
+        ` : (mySide === 'baek' || mySide === 'heuk') ? `
+          <p class="muted-line" style="margin-bottom:10px">부두 1곳에 15분 전면 항쟁을 선포해 비무 AP 반값 & 적 격파 시 점령도 -18% 피바람을 일으킵니다! (보스 100냥 / 일반 200냥)</p>
+          <form id="turfDeclareForm" class="chat-form">
+            <select name="districtId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
+              ${combatDistricts.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}
+            </select>
+            <button type="submit" class="btn-danger-sm" ${!me ? 'disabled' : ''}>🔥 항쟁 선포</button>
+          </form>
+        ` : '<p class="muted-line">중립 4길드는 항쟁 구역에서 양 진영에 물자를 공급하거나 백약의원 치료로 대박을 노릴 수 있습니다.</p>'}
+        ${killFeed.length ? `
+          <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">
+            <small class="muted-line" style="display:block;margin-bottom:4px">🩸 최근 항구 사건 킬피드</small>
+            ${killFeed.slice(0, 3).map((k) => `<div style="font-size:12px;margin-bottom:3px">${esc(k.text)}</div>`).join('')}
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- ⚖️ 조직 내부 심야 숙청 재판 (3분 실시간 투표) -->
+      <section class="panel" style="border-top:3px solid var(--amber)">
+        <div class="section-head">
+          <h2>⚖️ 심야 숙청 재판 (3분 청문회)</h2>
+          <span class="muted-line">${myTrial ? '투표 진행 중' : '소집비 200냥'}</span>
+        </div>
+        ${myTrial ? `
+          <div class="intel-callout" style="margin-bottom:10px">
+            <strong>피고인: ${esc(myTrial.targetName)} (${esc(myTrial.targetSect)})</strong> · 발의: ${esc(myTrial.initiatorName)}<br>
+            혐의: "${esc(myTrial.reason)}" · 찬성 <strong>${myTrial.yesCount}</strong> : 반대 <strong>${myTrial.noCount}</strong><br>
+            가결 시 은화 25% 몰수 + 백약의원 30분 후송! (진짜 스파이 적중 시 찬성파 전원 포상 250냥)
+          </div>
+          <div class="trade-controls">
+            <button type="button" class="btn-danger-sm" data-purge-vote="yes" ${!me || myTrial.targetUserId === me.id ? 'disabled' : ''}>⚖️ 숙청 찬성</button>
+            <button type="button" class="btn-ghost-sm" data-purge-vote="no" ${!me || myTrial.targetUserId === me.id ? 'disabled' : ''}>🛡️ 결백 변호 (반대)</button>
+          </div>
+        ` : (mySide === 'baek' || mySide === 'heuk') ? `
+          <p class="muted-line" style="margin-bottom:10px">같은 진영 내 이중 스파이·배신 의심자를 3분 실시간 찬반 투표에 회부합니다. (3표 이상 찬성 과반 또는 시간 만료 시 즉시 집행)</p>
+          <form id="purgeStartForm" class="stack-form">
+            <div class="chat-form">
+              <select name="targetUserId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px" ${sameSideMembers.length ? '' : 'disabled'}>
+                ${sameSideMembers.length
+                  ? sameSideMembers.map((u) => `<option value="${u.id}">${esc(u.displayName)} (${esc(u.sectName)})</option>`).join('')
+                  : '<option value="">회부할 같은 진영 구성원 없음</option>'}
+              </select>
+              <button type="submit" class="btn-danger-sm" ${!me || !sameSideMembers.length ? 'disabled' : ''}>⚖️ 재판 회부 (200냥)</button>
+            </div>
+            <input type="text" name="reason" maxlength="48" placeholder="기소 혐의 (예: 한빙부두 밀정 공작 의심)">
+          </form>
+        ` : '<p class="muted-line">백도 연합 또는 흑도 연합 소속만 내부 숙청 재판을 열 수 있습니다.</p>'}
+      </section>
+    </div>
+
     <div class="grid-equal">
       <!-- ① 진영 보스 & 쿠데타 연판장 -->
       <section class="panel">
@@ -203,6 +268,26 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
       </section>
     </div>
   `;
+
+  container.querySelector('#turfDeclareForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await callRpc('turf.declare', { districtId: new FormData(e.currentTarget).get('districtId') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#purgeStartForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('purge.start', { targetUserId: fd.get('targetUserId'), reason: fd.get('reason') });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+  container.querySelectorAll('[data-purge-vote]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('purge.vote', { vote: btn.dataset.purgeVote });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
 
   container.querySelector('#claimBossBtn')?.addEventListener('click', async () => {
     const res = await callRpc('boss.claim');

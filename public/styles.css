@@ -930,6 +930,56 @@ dialog::backdrop { background: rgba(7, 12, 18, 0.72); backdrop-filter: blur(2px)
 .mission-chip.is-ready { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 22%, var(--surface)); color: var(--ink); }
 .mission-chip.is-claimed { opacity: 0.58; cursor: default; text-decoration: line-through; }
 
+.killfeed-bar {
+  max-width: 1320px;
+  margin: 8px auto 0;
+  padding: 7px 14px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--seal) 18%, var(--surface)), color-mix(in srgb, var(--surface) 96%, transparent));
+  border: 1px solid color-mix(in srgb, var(--seal) 48%, var(--border));
+}
+.killfeed-tag {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--seal);
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+.killfeed-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.turf-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--seal) 20%, var(--surface)), color-mix(in srgb, var(--amber) 12%, var(--surface)));
+  border: 1px solid color-mix(in srgb, var(--seal) 62%, var(--border));
+}
+.revenge-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--seal) 11%, var(--surface));
+  border: 1px dashed color-mix(in srgb, var(--seal) 55%, var(--border));
+  font-size: 13px;
+}
+
 .toast-stack { position: fixed; right: 16px; bottom: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 32px)); }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--jade); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); font-size: 13px; font-weight: 600; }
 .toast.is-error { border-color: var(--seal); }
