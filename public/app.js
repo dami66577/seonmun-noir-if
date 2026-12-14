@@ -282,7 +282,7 @@ function connectWs() {
           renderHeaderAndTicker();
           if (activeTab === 'market') renderMarketTab();
           else if (activeTab === 'harbor' && harborMapCtrl) {
-            harborMapCtrl.update({ state, selectedDistrictId, isIso: mapIsoMode });
+            harborMapCtrl.update({ state, selectedDistrictId });
           }
         } else {
           pendingRender = true;
