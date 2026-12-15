@@ -163,6 +163,76 @@ export async function authenticateWithSeason1(baseUrl, rawUsername, password) {
   };
 }
 
+/** 시즌 1 seonmun-backup JSON({ users, saves })에서 무가입 로그인용 최소 명부만 추출 */
+export function extractUsersFromS1Backup(backupObj) {
+  if (!backupObj || !Array.isArray(backupObj.users)) return [];
+  const saveByUser = new Map();
+  for (const s of backupObj.saves || []) {
+    const uid = String(s.user_id ?? s.userId ?? '');
+    if (!uid) continue;
+    const prev = saveByUser.get(uid);
+    // main 슬롯 최우선
+    if (!prev || (s.slot === 'main' && prev.slot !== 'main')) {
+      saveByUser.set(uid, s);
+    }
+  }
+  const rows = [];
+  for (const u of backupObj.users) {
+    const username = String(u.username || '').trim();
+    const passwordHash = String(u.pass_hash || u.passwordHash || u.password_hash || '').trim();
+    if (!username || !passwordHash) continue;
+    const sv = saveByUser.get(String(u.id ?? ''));
+    let st = sv?.state;
+    if (typeof st === 'string') {
+      try { st = JSON.parse(st); } catch { st = null; }
+    }
+    const rawName = String(st?.name || st?.daoName || st?.dao_name || username).trim();
+    const sectId = mapSeason1Sect(st?.sect);
+    rows.push({
+      username,
+      displayName: rawName.length >= 2 ? rawName.slice(0, 18) : username,
+      passwordHash,
+      sectId,
+    });
+  }
+  return rows;
+}
+
+/**
+ * 시즌 1 서버가 점검 중이어도 열려 있는 /api/admin/backup 에서
+ * 전체 유저(아이디·비번해시·도호·선문)를 1클릭 동기화한다.
+ */
+export async function fetchSeason1BackupUsers(baseUrl, s1AdminKey) {
+  const url = normalizeS1Url(baseUrl);
+  if (!url) return { ok: false, error: '시즌 1 서버 주소(S1_AUTH_URL)를 먼저 입력해 주세요.' };
+  const key = String(s1AdminKey || '').trim();
+  if (!key) return { ok: false, error: '시즌 1 서버의 관리자 키(ADMIN_KEY)를 입력해 주세요.' };
+
+  let res;
+  try {
+    res = await fetch(`${url}/api/admin/backup`, {
+      method: 'GET',
+      headers: {
+        'x-admin-key': key,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch (err) {
+    return { ok: false, error: `시즌 1 서버 백업 요청 실패: ${err?.message || 'timeout'}` };
+  }
+
+  const data = await safeReadJson(res);
+  if (!res.ok) {
+    return { ok: false, error: data.error || `시즌 1 관리자 인증 실패 (HTTP ${res.status})` };
+  }
+  const rows = extractUsersFromS1Backup(data);
+  if (!rows.length) {
+    return { ok: false, error: '시즌 1 백업 응답에서 유저 계정을 찾지 못했습니다.' };
+  }
+  return { ok: true, rows };
+}
+
 /** GM 관제센터용 시즌 1 서버 연결 상태 점검 */
 export async function testSeason1Connection(baseUrl) {
   const url = normalizeS1Url(baseUrl);

@@ -85,6 +85,21 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
               <button type="button" class="btn-ghost-sm" data-gm-btn="test_s1_url">현재 서버 연결 점검</button>
             </div>
           </form>
+          <form id="gmS1BackupSyncForm" class="stack-form" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+            <strong style="font-size:13px">⚡ 시즌 1 서버 점검 중에도 전체 계정 1클릭 무가입 동기화</strong>
+            <p class="muted-line" style="margin:0;font-size:12px">시즌 1 서버가 점검(문 닫기) 중이어도 열려 있는 관리자 백업 API에서 전체 아이디·비밀번호 해시·도호·선문을 3초 만에 가져와 즉시 무가입 로그인을 개통합니다.</p>
+            <div class="field-row">
+              <label class="field">
+                <span>시즌 1 서버 주소</span>
+                <input type="url" name="s1AuthUrl" value="${esc(cfg.s1AuthUrl || '')}" placeholder="https://시즌1주소">
+              </label>
+              <label class="field">
+                <span>시즌 1 ADMIN_KEY</span>
+                <input type="password" name="s1AdminKey" required placeholder="시즌 1 관리자 키 입력">
+              </label>
+            </div>
+            <div><button type="submit" class="btn-amber-sm">⚡ 시즌 1 전체 계정 1클릭 동기화 (무가입 즉시 개통)</button></div>
+          </form>
         </div>
 
         <div class="gm-card">
@@ -261,6 +276,16 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
     s1UrlForm?.addEventListener('submit', (e) => {
       e.preventDefault();
       runGm('set_s1_url', { s1AuthUrl: new FormData(s1UrlForm).get('s1AuthUrl') });
+    });
+
+    const s1BackupForm = gmBody.querySelector('#gmS1BackupSyncForm');
+    s1BackupForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(s1BackupForm);
+      runGm('sync_s1_backup', {
+        s1AuthUrl: fd.get('s1AuthUrl'),
+        s1AdminKey: fd.get('s1AdminKey'),
+      });
     });
 
     const noticeForm = gmBody.querySelector('#gmNoticeForm');

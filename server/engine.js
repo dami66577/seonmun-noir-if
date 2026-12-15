@@ -37,6 +37,7 @@ import {
   isS1OnlyMode,
   mapSeason1Sect,
   authenticateWithSeason1,
+  extractUsersFromS1Backup,
 } from './s1Bridge.js';
 import {
   createInitialNoirState,
@@ -2274,7 +2275,11 @@ export function handleGmAction(state, storage, { action, params = {} }, env = pr
       if (typeof rows === 'string') {
         try { rows = JSON.parse(rows); } catch { return { ok: false, error: 'JSON 형식이 올바르지 않습니다.' }; }
       }
-      if (!Array.isArray(rows)) return { ok: false, error: '유저 배열 JSON을 입력해 주세요.' };
+      if (rows && !Array.isArray(rows) && Array.isArray(rows.users)) {
+        // seonmun-backup-*.json 원본 포맷도 그대로 지원!
+        rows = extractUsersFromS1Backup(rows);
+      }
+      if (!Array.isArray(rows)) return { ok: false, error: '유저 배열 JSON 또는 seonmun-backup JSON을 입력해 주세요.' };
       const res = importLegacyDirectory(state, rows);
       return {
         ok: true,

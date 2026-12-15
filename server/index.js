@@ -32,7 +32,7 @@ import {
   isInviteRequired,
 } from './auth.js';
 import { createStorage } from './storage.js';
-import { resolveS1AuthUrl, testSeason1Connection } from './s1Bridge.js';
+import { resolveS1AuthUrl, testSeason1Connection, fetchSeason1BackupUsers } from './s1Bridge.js';
 import {
   createInitialState,
   ensureStateIntegrity,
@@ -573,6 +573,24 @@ export function createNoirServer(options = {}) {
       // 8. GM 통합 관제 액션
       if (type === 'gm.action') {
         if (!meta.isGm) return reply({ ok: false, error: '운영자 권한이 필요합니다.' });
+        if (payload.action === 'sync_s1_backup') {
+          const targetUrl = payload.params?.s1AuthUrl || resolveS1AuthUrl(state, env);
+          const s1Key = payload.params?.s1AdminKey || env.S1_ADMIN_KEY || '';
+          const fetched = await fetchSeason1BackupUsers(targetUrl, s1Key);
+          if (!fetched.ok) return reply({ ok: false, error: fetched.error });
+          const res = importLegacyDirectory(state, fetched.rows);
+          if (payload.params?.s1AuthUrl) {
+            handleGmAction(state, storage, { action: 'set_s1_url', params: { s1AuthUrl: payload.params.s1AuthUrl } }, env);
+          }
+          storage.saveNow(state);
+          broadcastState();
+          return reply({
+            ok: true,
+            imported: res.imported,
+            total: res.total,
+            message: `⚡ 선문야사 시즌 1 전체 계정 ${res.imported}명 동기화 완료! (누적 ${res.total}명 — 시즌 1 점검 중에도 전원 무가입 즉시 로그인 가능!)`,
+          });
+        }
         if (payload.action === 'test_s1_url') {
           const targetUrl = payload.params?.s1AuthUrl || resolveS1AuthUrl(state, env);
           const probe = await testSeason1Connection(targetUrl);
