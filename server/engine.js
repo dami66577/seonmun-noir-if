@@ -845,7 +845,7 @@ export function registerAccount(state, payload, env = process.env) {
   const sect = SECT_MAP[sectId];
   addSystemChat(
     state,
-    'all',
+    'sys',
     formatKr('{name|이/가} {noir}({sect}) 소속으로 제{season}시즌 백당전선에 합류했습니다.', {
       name: displayName,
       noir: sect.noirName,
@@ -915,7 +915,7 @@ function autoProvisionLegacyUser(state, { username, displayName, passwordHash, s
   const sect = SECT_MAP[validSect];
   addSystemChat(
     state,
-    'all',
+    'sys',
     formatKr('🏮 선문야사 시즌1 동문 {name|이/가} 가입 절차 없이 {noir}({sect}) 소속으로 즉시 합류했습니다!', {
       name: cleanName,
       noir: sect.noirName,

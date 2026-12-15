@@ -797,7 +797,9 @@ function filterMessagesFor(baseChannel, rpSub) {
   const mySectId = me?.sectId || '';
   const myDistId = me?.currentDistrictId || 'hwahu_bakery';
   return (state?.chat || []).filter((m) => {
-    if (baseChannel === 'all') return m.channel === 'all';
+    // 광장 실시간 채팅에는 유저 대화만 표시 (입장·시스템 알림은 '알림' 탭으로 완전 분리)
+    if (baseChannel === 'all') return m.channel === 'all' && m.userId !== 'system';
+    if (baseChannel === 'sys') return m.channel === 'sys' || (m.channel === 'all' && m.userId === 'system');
     if (baseChannel === 'side') return m.channel === mySide;
     if (baseChannel === 'rp') {
       if (rpSub === 'rp_all') return m.channel === 'rp_all' || m.channel === 'rp';
@@ -813,7 +815,7 @@ function renderChatDrawer() {
   if (!state) return;
   const drawer = $('#liveChatDrawer');
   const badge = $('#liveChatUnread');
-  const allCount = (state.chat || []).length;
+  const allCount = (state.chat || []).filter((m) => m.channel !== 'sys' && m.userId !== 'system').length;
   if (drawer.classList.contains('hidden')) {
     if (allCount > lastSeenChatCount && lastSeenChatCount > 0) {
       badge.textContent = String(Math.min(99, allCount - lastSeenChatCount));
@@ -828,6 +830,7 @@ function renderChatDrawer() {
   $$('[data-drawer-ch]').forEach((b) => b.classList.toggle('is-ch-active', b.dataset.drawerCh === drawerChannel));
   const rpBar = $('#drawerRpBar');
   rpBar.classList.toggle('hidden', drawerChannel !== 'rp');
+  $('#liveChatForm')?.classList.toggle('hidden', drawerChannel === 'sys');
   $$('[data-drawer-rp]').forEach((b) => b.classList.toggle('is-active', b.dataset.drawerRp === drawerRpSub));
 
   const list = filterMessagesFor(drawerChannel, drawerRpSub);
@@ -1246,7 +1249,7 @@ function updateHarborPanels() {
     const whitePrice = state.market?.prices?.white_sugar || 310;
     const teaPrice = state.market?.prices?.black_tea || 230;
     const milkPrice = state.market?.prices?.milk_tea_set || 660;
-    const recentChats = (state.chat || []).filter((c) => c.channel === 'all').slice(-3);
+    const recentChats = (state.chat || []).filter((c) => c.channel === 'all' && c.userId !== 'system').slice(-3);
     trioEl.innerHTML = `
       <section class="trio-card">
         <div class="section-head" style="margin:0">
@@ -1768,6 +1771,7 @@ function renderChatTab() {
             <button type="button" class="seg-btn${chatChannel === 'all' ? ' is-active' : ''}" data-ch="all">부두 광장</button>
             <button type="button" class="seg-btn${chatChannel === 'side' ? ' is-active' : ''}" data-ch="side">진영 무전</button>
             <button type="button" class="seg-btn${chatChannel === 'rp' ? ' is-active' : ''}" data-ch="rp">🎭 RP 극장</button>
+            <button type="button" class="seg-btn${chatChannel === 'sys' ? ' is-active' : ''}" data-ch="sys">📢 입항·알림</button>
             <button type="button" class="seg-btn${chatChannel === 'dm' ? ' is-active' : ''}" data-ch="dm">1:1 밀담 (${(state.dms || []).length})</button>
           </div>
           <button type="button" id="chatTicketBtn" class="btn-ghost-sm">📮 건의·신고함</button>
@@ -1819,11 +1823,13 @@ function renderChatTab() {
             `;
           }).join('') || `<p class="muted-line">[${isRp ? esc(rpLabelMap[rpSubChannel]) : '채널'}] 아직 대화가 없습니다. *지문* 서식이나 /주사위 판정도 사용해 보세요!</p>`}
         </div>
+        ${chatChannel === 'sys' ? '' : `
         <form id="chatSendForm" class="chat-form">
           <input type="text" name="text" required maxlength="240" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원…` : '무전 내용 입력 (/주사위 가능)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
           <button type="button" id="chatDiceBtn" class="btn-ghost-sm" title="1~100 서버 주사위 굴리기" ${!me ? 'disabled' : ''}>🎲 주사위</button>
           <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
         </form>
+        `}
       `}
     </div>
   `;
