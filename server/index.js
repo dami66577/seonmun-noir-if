@@ -64,6 +64,7 @@ import {
   handleGmAction,
   submitTicket,
   pushDm,
+  pruneChatHistory,
 } from './engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -880,7 +881,7 @@ export function createNoirServer(options = {}) {
           hidden: false,
         };
         state.chat.push(chatEntry);
-        if (state.chat.length > 240) state.chat.splice(0, state.chat.length - 240);
+        pruneChatHistory(state);
         const missionNewlyDone = markDailyMission(state, user, 'chat');
         storage.scheduleSave();
         broadcastChatAppend(chatEntry);

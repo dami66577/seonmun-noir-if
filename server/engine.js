@@ -746,6 +746,20 @@ function addNews(state, article) {
   return entry;
 }
 
+export function pruneChatHistory(state) {
+  if (!Array.isArray(state.chat)) return;
+  // 시스템 입항·알림(sys)은 최신 40건만 유지하고, 유저 광장/진영/4종 RP 대화는 최대 800건 넉넉히 보존!
+  const sysMsgs = [];
+  const userMsgs = [];
+  for (const m of state.chat) {
+    if (m.channel === 'sys' || (m.channel === 'all' && m.userId === 'system')) sysMsgs.push(m);
+    else userMsgs.push(m);
+  }
+  const keptSys = sysMsgs.slice(-40);
+  const keptUser = userMsgs.slice(-800);
+  state.chat = [...keptSys, ...keptUser].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
 function addSystemChat(state, channel, text, sectId = 'hyeoncheon') {
   state.chat.push({
     id: makeId('chat'),
@@ -758,9 +772,7 @@ function addSystemChat(state, channel, text, sectId = 'hyeoncheon') {
     reports: [],
     hidden: false,
   });
-  if (state.chat.length > MAX_CHAT_MESSAGES) {
-    state.chat.splice(0, state.chat.length - MAX_CHAT_MESSAGES);
-  }
+  pruneChatHistory(state);
 }
 
 export function pushDm(state, targetUserId, dm) {
@@ -1999,7 +2011,7 @@ export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.en
     },
     orders: state.orders.slice(0, 40),
     news: state.news.slice(0, 20),
-    chat: state.chat.filter((m) => !m.hidden).slice(-200),
+    chat: state.chat.filter((m) => !m.hidden),
     leaderboard,
     hallOfFame: state.hallOfFame.slice(0, 15),
   };
@@ -2090,7 +2102,7 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
 
   const payload = {
     ...publicBase,
-    chat: filteredChat,
+    chat: filteredChat.slice(-260),
     me,
     intel,
     dms,
