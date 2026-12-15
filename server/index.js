@@ -277,6 +277,16 @@ export function createNoirServer(options = {}) {
     }
   }
 
+  function broadcastChatPatch(type, payloadObj) {
+    if (clients.size === 0) return;
+    const packet = JSON.stringify({ type, ...payloadObj });
+    for (const ws of clients.keys()) {
+      if (ws.readyState === 1) {
+        try { ws.send(packet); } catch { /* ignore */ }
+      }
+    }
+  }
+
   function notifyGmsOnly() {
     if (clients.size === 0) return;
     let hasGm = false;
@@ -876,6 +886,35 @@ export function createNoirServer(options = {}) {
         broadcastChatAppend(chatEntry);
         if (missionNewlyDone) sendStateToOne(ws);
         return reply({ ok: true, channel, isDice });
+      }
+
+      if (type === 'chat.edit') {
+        const msgObj = state.chat.find((c) => c.id === payload.chatId);
+        if (!msgObj) return reply({ ok: false, error: '메시지를 찾을 수 없습니다.' });
+        if (msgObj.userId !== user.id && !meta.isGm) {
+          return reply({ ok: false, error: '본인이 작성한 메시지만 수정할 수 있습니다.' });
+        }
+        if (msgObj.isDice) return reply({ ok: false, error: '주사위 판정 결과는 수정할 수 없습니다.' });
+        const nextText = String(payload.text || '').trim().slice(0, 240);
+        if (!nextText) return reply({ ok: false, error: '수정할 내용을 입력해 주세요.' });
+        msgObj.text = nextText;
+        msgObj.editedAt = Date.now();
+        storage.scheduleSave(800);
+        broadcastChatPatch('chat_update', { chatId: msgObj.id, text: msgObj.text, editedAt: msgObj.editedAt });
+        return reply({ ok: true, message: '메시지를 수정했습니다.' });
+      }
+
+      if (type === 'chat.delete') {
+        const idx = state.chat.findIndex((c) => c.id === payload.chatId);
+        if (idx === -1) return reply({ ok: false, error: '이미 삭제되었거나 찾을 수 없는 메시지입니다.' });
+        const msgObj = state.chat[idx];
+        if (msgObj.userId !== user.id && !meta.isGm) {
+          return reply({ ok: false, error: '본인이 작성한 메시지만 삭제할 수 있습니다.' });
+        }
+        state.chat.splice(idx, 1);
+        storage.scheduleSave(500);
+        broadcastChatPatch('chat_delete', { chatId: msgObj.id });
+        return reply({ ok: true, message: '메시지를 즉시 삭제했습니다.' });
       }
 
       if (type === 'chat.report') {

@@ -139,8 +139,8 @@
       <button type="button" class="rp-sub-btn" data-drawer-rp="rp_sect">단체RP</button>
     </div>
     <div id="liveChatMessages" class="live-chat-messages"></div>
-    <form id="liveChatForm" class="live-chat-form">
-      <input type="text" name="text" required maxlength="240" placeholder="유저들과 실시간 대화…">
+    <form id="liveChatForm" class="live-chat-form" autocomplete="off">
+      <input type="text" name="text" required maxlength="240" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" placeholder="유저들과 실시간 대화…">
       <button type="submit" class="btn-amber-sm">전송</button>
     </form>
   </aside>
@@ -171,7 +171,7 @@
       </label>
       <label class="field">
         <span>비밀번호</span>
-        <input type="password" name="password" required autocomplete="current-password" placeholder="비밀번호 입력">
+        <input type="password" name="password" required autocomplete="current-password" placeholder="비밀번호 입력" disabled>
       </label>
       <p class="form-error hidden" id="loginError"></p>
       <button type="submit" id="loginSubmitBtn" class="btn-amber full">로그인하고 항만 입장</button>
@@ -195,7 +195,7 @@
       </div>
       <label class="field">
         <span>비밀번호</span>
-        <input type="password" name="password" required autocomplete="new-password" placeholder="4자 이상">
+        <input type="password" name="password" required autocomplete="new-password" placeholder="4자 이상" disabled>
       </label>
       <label class="field">
         <span>소속 선문 선택 (12선문)</span>
@@ -232,7 +232,7 @@
     <form id="gmAuthForm" class="dialog-form">
       <label class="field">
         <span>운영자 키 (ADMIN_KEY)</span>
-        <input type="password" name="adminKey" required autocomplete="off" placeholder="운영자 보안 키 입력" autofocus>
+        <input type="password" name="adminKey" required autocomplete="off" placeholder="운영자 보안 키 입력" autofocus disabled>
       </label>
       <p class="form-error hidden" id="gmAuthError"></p>
       <button type="submit" class="btn-amber full">관제 권한 해제</button>

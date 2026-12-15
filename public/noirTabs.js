@@ -450,8 +450,8 @@ export function renderPayphoneHtml(state) {
     <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
       <h3>📞 뒷골목 익명 공중전화 (90냥)</h3>
       <p class="muted-line" style="margin-bottom:10px">발신자 흔적 없이 전체 부두 무전과 찌라시판에 익명 루머·이간질·주가 찌라시를 살포합니다.</p>
-      <form id="payphoneForm" class="chat-form">
-        <input type="text" name="text" required maxlength="160" placeholder="예: 방금 3번 부두에서 백도 간부가 흑도랑 만나는 걸 봤다…">
+      <form id="payphoneForm" class="chat-form" autocomplete="off">
+        <input type="text" name="text" required maxlength="160" autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="예: 방금 3번 부두에서 백도 간부가 흑도랑 만나는 걸 봤다…">
         <button type="submit" class="btn-danger-sm" ${!me ? 'disabled' : ''}>익명 발신 (90냥)</button>
       </form>
     </div>

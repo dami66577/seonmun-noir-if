@@ -355,6 +355,12 @@ function initDialogs() {
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
     btn.addEventListener('click', () => btn.closest('dialog')?.close());
   });
+  // 닫힌 로그인/GM 모달의 password input을 비활성화해 채팅창에 브라우저 비밀번호 팝업이 뜨는 버그 원천 차단
+  [authDialog, gmAuthDialog].forEach((dlg) => {
+    dlg?.addEventListener('close', () => {
+      dlg.querySelectorAll('input[type="password"]').forEach((inp) => { inp.disabled = true; });
+    });
+  });
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     const outside = (e, dlg) => {
       const r = dlg.getBoundingClientRect();
@@ -546,6 +552,34 @@ function connectWs() {
       }
       return;
     }
+    if (msg.type === 'chat_update' && msg.chatId) {
+      if (state?.chat) {
+        const target = state.chat.find((c) => c.id === msg.chatId);
+        if (target) {
+          target.text = msg.text;
+          target.editedAt = msg.editedAt || Date.now();
+          if (!document.hidden) {
+            renderChatDrawer();
+            if (activeTab === 'chat') renderChatTab();
+          } else {
+            pendingRender = true;
+          }
+        }
+      }
+      return;
+    }
+    if (msg.type === 'chat_delete' && msg.chatId) {
+      if (state?.chat) {
+        state.chat = state.chat.filter((c) => c.id !== msg.chatId);
+        if (!document.hidden) {
+          renderChatDrawer();
+          if (activeTab === 'chat') renderChatTab();
+        } else {
+          pendingRender = true;
+        }
+      }
+      return;
+    }
     if (msg.type === 'market_tick' && msg.market) {
       if (state) {
         state.market = msg.market;
@@ -635,6 +669,7 @@ function openGmEntry() {
   if (state?.isGm) gmController.open();
   else {
     $('#gmAuthError').classList.add('hidden');
+    gmAuthDialog.querySelectorAll('input[type="password"]').forEach((inp) => { inp.disabled = false; });
     if (!gmAuthDialog.open) gmAuthDialog.showModal();
   }
 }
@@ -734,6 +769,7 @@ function openAuthModal(mode = 'login') {
   $('#inviteFieldWrap').classList.toggle('hidden', !state?.config?.inviteOnly);
   $('#loginError').classList.add('hidden');
   $('#registerError').classList.add('hidden');
+  authDialog.querySelectorAll('input[type="password"]').forEach((inp) => { inp.disabled = false; });
   if (!authDialog.open) authDialog.showModal();
 }
 
@@ -1119,18 +1155,40 @@ function renderChatDrawer() {
 
   const list = filterMessagesFor(drawerChannel, drawerRpSub);
   const box = $('#liveChatMessages');
+  const me = state.me;
   box.innerHTML = list.slice(-40).map((m) => {
     const sect = getSect(m.sectId);
+    const canManage = Boolean((me && m.userId === me.id) || state.isGm);
     return `
       <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}${m.isDice ? ' is-dice' : ''}">
         <div class="chat-meta">
           <span><strong>${esc(m.name)}</strong> ${sect ? `(${esc(sect.name)})` : ''}</span>
-          <span>${fmtHHMM(m.createdAt)}</span>
+          <span>
+            ${fmtHHMM(m.createdAt)}${m.editedAt ? ' (수정)' : ''}
+            ${canManage && !m.isDice ? ` · <button type="button" class="btn-ghost-sm" style="padding:1px 5px;font-size:10.5px" data-drawer-edit="${m.id}">수정</button>` : ''}
+            ${canManage ? ` <button type="button" class="btn-ghost-sm" style="padding:1px 5px;font-size:10.5px" data-drawer-del="${m.id}">삭제</button>` : ''}
+          </span>
         </div>
         <div>${formatChatHtml(m.text, m.isDice)}</div>
       </div>
     `;
   }).join('') || '<p class="muted-line">아직 메시지가 없습니다. *지문*이나 /주사위도 쓸 수 있어요!</p>';
+  box.querySelectorAll('[data-drawer-edit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cur = (state.chat || []).find((c) => c.id === btn.dataset.drawerEdit);
+      if (!cur) return;
+      const next = prompt('메시지 수정:', cur.text);
+      if (next === null || !next.trim() || next.trim() === cur.text) return;
+      const res = await callRpc('chat.edit', { chatId: cur.id, text: next });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  box.querySelectorAll('[data-drawer-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('chat.delete', { chatId: btn.dataset.drawerDel });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
   box.scrollTop = box.scrollHeight;
 }
 
@@ -2131,9 +2189,9 @@ function renderChatTab() {
             </div>
           `).join('') || '<p class="muted-line">주고받은 1:1 밀담이 없습니다.</p>'}
         </div>
-        <form id="dmSendForm" class="chat-form">
-          <input type="text" name="toUsername" required placeholder="상대 아이디 (@제외)" style="max-width:170px">
-          <input type="text" name="text" required maxlength="320" placeholder="당사자에게만 전달되는 1:1 비밀 밀담 입력">
+        <form id="dmSendForm" class="chat-form" autocomplete="off">
+          <input type="text" name="toUsername" required autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="상대 아이디 (@제외)" style="max-width:170px">
+          <input type="text" name="text" required maxlength="320" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" placeholder="당사자에게만 전달되는 1:1 비밀 밀담 입력">
           <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>밀담 발송</button>
         </form>
       ` : `
@@ -2141,12 +2199,15 @@ function renderChatTab() {
           ${filtered.map((m) => {
             const sect = getSect(m.sectId);
             const canReport = me && m.userId !== 'system' && m.userId !== 'anonymous_payphone' && m.userId !== me.id;
+            const canManage = Boolean((me && m.userId === me.id) || state.isGm);
             return `
               <div class="chat-msg${m.userId === 'system' || m.userId === 'anonymous_payphone' ? ' is-system' : ''}${m.isDice ? ' is-dice' : ''}">
                 <div class="chat-meta">
                   <span><strong>${esc(m.name)}</strong> ${sect ? `(${esc(sect.name)})` : ''}</span>
                   <span>
-                    ${fmtHHMM(m.createdAt)}
+                    ${fmtHHMM(m.createdAt)}${m.editedAt ? ' (수정됨)' : ''}
+                    ${canManage && !m.isDice ? ` · <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-chat-edit="${m.id}">수정</button>` : ''}
+                    ${canManage ? ` <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-chat-del="${m.id}">삭제</button>` : ''}
                     ${canReport ? ` · <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-chat-report="${m.id}">신고</button> <button type="button" class="btn-ghost-sm" style="padding:2px 6px;font-size:11px" data-user-block="${m.userId}">차단</button>` : ''}
                   </span>
                 </div>
@@ -2156,8 +2217,8 @@ function renderChatTab() {
           }).join('') || `<p class="muted-line">[${isRp ? esc(rpLabelMap[rpSubChannel]) : '채널'}] 아직 대화가 없습니다. *지문* 서식이나 /주사위 판정도 사용해 보세요!</p>`}
         </div>
         ${chatChannel === 'sys' ? '' : `
-        <form id="chatSendForm" class="chat-form">
-          <input type="text" name="text" required maxlength="240" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원…` : '무전 내용 입력 (/주사위 가능)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
+        <form id="chatSendForm" class="chat-form" autocomplete="off">
+          <input type="text" name="text" required maxlength="240" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원…` : '무전 내용 입력 (/주사위 가능)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
           <button type="button" id="chatDiceBtn" class="btn-ghost-sm" title="1~100 서버 주사위 굴리기" ${!me ? 'disabled' : ''}>🎲 주사위</button>
           <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
         </form>
@@ -2211,6 +2272,24 @@ function renderChatTab() {
     const res = await callRpc('dm.send', { toUsername: fd.get('toUsername'), text: fd.get('text') });
     toast(res.ok ? res.message : res.error, !res.ok);
     if (res.ok) form?.reset();
+  });
+
+  tabViewport.querySelectorAll('[data-chat-edit]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const cur = (state.chat || []).find((c) => c.id === btn.dataset.chatEdit);
+      if (!cur) return;
+      const next = prompt('메시지 수정:', cur.text);
+      if (next === null || !next.trim() || next.trim() === cur.text) return;
+      const res = await callRpc('chat.edit', { chatId: cur.id, text: next });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-chat-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('chat.delete', { chatId: btn.dataset.chatDel });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
   });
 
   tabViewport.querySelectorAll('[data-chat-report]').forEach((btn) => {
