@@ -10,7 +10,7 @@ export const GAME_META = Object.freeze({
   paperName: '선문야사 흑야판',
   seasonDays: 14,
   maxAp: 12,
-  apRegenMinutes: 15,
+  apRegenMinutes: 5,
   ratingLabel: '15세 이용가 · 비확률형 · 2주 IF 시즌제',
 });
 

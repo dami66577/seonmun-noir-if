@@ -454,11 +454,16 @@ export function syncUserAp(user) {
   const now = Date.now();
   const intervalMs = GAME_META.apRegenMinutes * 60 * 1000;
   if (!s.lastApAt) s.lastApAt = now;
-  const elapsed = now - s.lastApAt;
-  if (elapsed >= intervalMs && s.ap < GAME_META.maxAp) {
-    const gained = Math.floor(elapsed / intervalMs);
-    s.ap = Math.min(GAME_META.maxAp, s.ap + gained);
-    s.lastApAt = s.ap >= GAME_META.maxAp ? now : s.lastApAt + gained * intervalMs;
+  if (s.ap >= GAME_META.maxAp) {
+    // 풀 AP 상태에서는 기준 시각을 최신으로 유지해, 소모 직후부터 정확히 15분 카운트다운 시작
+    s.lastApAt = now;
+  } else {
+    const elapsed = now - s.lastApAt;
+    if (elapsed >= intervalMs) {
+      const gained = Math.floor(elapsed / intervalMs);
+      s.ap = Math.min(GAME_META.maxAp, s.ap + gained);
+      s.lastApAt = s.ap >= GAME_META.maxAp ? now : s.lastApAt + gained * intervalMs;
+    }
   }
   if (s.hospitalUntil && now >= s.hospitalUntil) {
     s.hospitalUntil = 0;
@@ -1949,6 +1954,10 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
       ...userPublicSummary(user),
       ap: user.season.ap,
       maxAp: GAME_META.maxAp,
+      apRegenMinutes: GAME_META.apRegenMinutes,
+      nextApAt: user.season.ap < GAME_META.maxAp
+        ? (user.season.lastApAt || Date.now()) + GAME_META.apRegenMinutes * 60 * 1000
+        : 0,
       currentDistrictId: user.season.currentDistrictId || 'hwahu_bakery',
       travel: user.season.travel || null,
       detainedUntil: user.season.detainedUntil || 0,

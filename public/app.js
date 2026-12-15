@@ -43,6 +43,7 @@ let travelSyncSentFor = 0;
 let harborMapCtrl = null;
 let stockChartCtrl = null;
 let lastRenderedTab = null;
+let apSyncSentFor = 0;
 let drawerChannel = 'all';
 let drawerRpSub = 'rp_all';
 let lastSeenChatCount = 0;
@@ -123,7 +124,7 @@ const GUIDE_PAGES = [
     bullets: [
       '<strong>《선문야사》 12선문 평행세계 느와르 IF</strong>입니다. 백도 5대 상회 vs 흑도 3대 방파 vs 중립 4대 불가침 길드(백약곡·현천기문·천공각·화후각)가 항구와 <strong>"주어 없는 흰 가루(설탕?)"</strong> 시장을 두고 격돌합니다.',
       '<strong>2주(14일) 시즌 리셋제</strong>로 운영되며, 시즌이 바뀌어도 <strong>계정 · 시즌1 동문 인장 · 누적 훈장 · 명예의 전당</strong>은 영구 보존됩니다.',
-      '<strong>행동력(AP)</strong>은 20분마다 1씩 자동 회복되며, 시즌 1일차에는 <code>명부·전당</code>에서 이번 시즌 소속 선문을 바꿀 수 있습니다.',
+      '<strong>행동력(AP)</strong>은 <strong>5분마다 1씩 자동 회복</strong>(상단 전광판·통행패에 실시간 카운트다운 표시)되며, 화후각 카스텔라(1일 2회)로 AP +3을 즉시 보충할 수 있습니다. 시즌 1일차에는 <code>명부·전당</code>에서 이번 시즌 소속 선문을 바꿀 수 있습니다.',
     ],
     tip: '💡 처음 입장하셨다면 항만 해도 상단의 [📋 오늘의 부두 지령 3종]부터 순서대로 깨면 620냥+AP 보너스를 바로 챙길 수 있어요!',
     gotoTab: 'harbor',
@@ -345,6 +346,29 @@ function tickClockAndTravel() {
   const purgeEl = $('#purgeCountdown');
   if (purgeEl && purgeEnd > now) {
     purgeEl.textContent = fmtMMSS(purgeEnd - now);
+  }
+
+  // 행동력(AP) 다음 회복 카운트다운 (상단 전광판 + 통행패 동시 갱신, 0초 시 자동 동기화)
+  const me = state?.me;
+  if (me) {
+    const nextApAt = me.nextApAt || 0;
+    const remainMs = nextApAt > now ? nextApAt - now : 0;
+    const tkAp = $('#tkAp');
+    if (tkAp) {
+      tkAp.textContent = nextApAt > 0 && me.ap < me.maxAp
+        ? `${me.ap}/${me.maxAp} (+1 ${fmtMMSS(remainMs)})`
+        : `${me.ap}/${me.maxAp} MAX`;
+    }
+    const passAp = $('#passApTimer');
+    if (passAp) {
+      passAp.textContent = nextApAt > 0 && me.ap < me.maxAp
+        ? `+1까지 ${fmtMMSS(remainMs)}`
+        : `MAX · ${me.apRegenMinutes || 5}분당 +1`;
+    }
+    if (nextApAt > 0 && me.ap < me.maxAp && remainMs <= 0 && apSyncSentFor !== nextApAt) {
+      apSyncSentFor = nextApAt;
+      callRpc('travel.sync');
+    }
   }
 }
 
@@ -869,6 +893,18 @@ function renderHeaderAndTicker() {
   $('#tkCustoms').textContent = customsDist?.shortName || '한빙부두';
   $('#tkFaction').textContent = `백도 ${s.baekDistricts} : 흑도 ${s.heukDistricts}`;
   $('#tkWeather').textContent = state.weather?.label || '비 · 그칠 기미 없음';
+  const tkApWrap = $('#tkApWrap');
+  if (tkApWrap) {
+    const me = state.me;
+    tkApWrap.classList.toggle('hidden', !me);
+    if (me) {
+      const nextApAt = me.nextApAt || 0;
+      const remainMs = Math.max(0, nextApAt - Date.now());
+      $('#tkAp').textContent = nextApAt > 0 && me.ap < me.maxAp
+        ? `${me.ap}/${me.maxAp} (+1 ${fmtMMSS(remainMs)})`
+        : `${me.ap}/${me.maxAp} MAX`;
+    }
+  }
 
   const banner = $('#urgentBanner');
   if (state.config?.bannerNotice) {
@@ -1298,7 +1334,13 @@ function updateHarborPanels() {
           </div>
           <div class="pass-stats">
             <div class="pass-stat"><span>은화</span><strong>${me.silver.toLocaleString()}</strong></div>
-            <div class="pass-stat"><span>행동력</span><strong>${me.ap}/${me.maxAp}</strong></div>
+            <div class="pass-stat">
+              <span>행동력</span>
+              <strong>${me.ap}/${me.maxAp}</strong>
+              <small id="passApTimer" class="muted-line" style="display:block;font-size:10.5px;margin-top:2px">
+                ${me.nextApAt > 0 && me.ap < me.maxAp ? `+1까지 ${fmtMMSS(me.nextApAt - Date.now())}` : `MAX · ${me.apRegenMinutes || 5}분당 +1`}
+              </small>
+            </div>
             <div class="pass-stat"><span>명성</span><strong>${me.fame}</strong></div>
             <div class="pass-stat"><span>주의도</span><strong>${me.heat}%</strong></div>
           </div>
