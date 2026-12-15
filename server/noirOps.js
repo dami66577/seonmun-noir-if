@@ -922,7 +922,7 @@ export function robPlayerCargo(state, robber, { targetUserId, tactic, slots }, h
         robber: robber.displayName,
       }),
       subhead: `${distMeta.shortName} 뒷골목 3합 비무 — ${robber.displayName}, ${hospMins}분 입원 판정`,
-      body: formatKr('{robber|이/가} 화물을 노리고 덤볐으나 {target|의} 반격에 들것에 실려 백약의원으로 후송되었다.', {
+      body: formatKr('{robber|이/가} 화물을 노리고 덤볐으나 {target}의 반격에 들것에 실려 백약의원으로 후송되었다.', {
         robber: robber.displayName,
         target: target.displayName,
       }),
