@@ -55,6 +55,7 @@
         <span class="presence-chip" id="presencePill" title="현재 접속자">접속 0</span>
         <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
         <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
+        <button type="button" id="bagBtn" class="btn-ghost-sm hidden" title="내 소지품·밀수 가방">🎒 가방</button>
         <button type="button" id="guideBtn" class="btn-ghost-sm" title="게임 방법·튜토리얼">❓ 가이드</button>
         <button type="button" id="ticketBtn" class="btn-ghost-sm" title="건의·버그·신고함">📮 건의·신고</button>
         <button type="button" id="gmOpenBtn" class="gm-pill hidden" title="운영 관제센터">
@@ -316,6 +317,15 @@
       <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
     </div>
     <div id="guideBody" class="stack-form"></div>
+  </dialog>
+
+  <!-- 8. 내 소지품 · 밀수 가방 모달 -->
+  <dialog id="bagDialog" class="dialog-wide" closedby="any" aria-labelledby="bagDialogTitle">
+    <div class="dialog-head">
+      <h1 id="bagDialogTitle">🎒 내 밀수 가방 (보유 화물 · 특수 장비)</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <div id="bagDialogBody" class="stack-form"></div>
   </dialog>
 
   <script type="module" src="/app.js"></script>

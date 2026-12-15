@@ -59,6 +59,7 @@ const ticketDialog = $('#ticketDialog');
 const shareCardDialog = $('#shareCardDialog');
 const duelDialog = $('#duelDialog');
 const guideDialog = $('#guideDialog');
+const bagDialog = $('#bagDialog');
 
 function esc(str) {
   return String(str ?? '')
@@ -239,6 +240,107 @@ function openGuideModal(step = 0) {
   guideStepIdx = step;
   renderGuideDialog();
   if (!guideDialog.open) guideDialog.showModal();
+}
+
+const USABLE_GEAR_IDS = new Set(['hwahu_castella', 'baekyak_tonic', 'wiretap_report']);
+
+function getMyTotalBagCount(me) {
+  if (!me) return 0;
+  const invSum = Object.values(me.inventory || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+  const gearSum = Object.values(me.gear || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+  return invSum + gearSum;
+}
+
+function renderBagDialog() {
+  const body = $('#bagDialogBody');
+  if (!body || !state?.me || !catalog) return;
+  const me = state.me;
+  const prices = state.market?.prices || {};
+  const ownedGoods = (catalog.commodities || [])
+    .map((c) => {
+      const qty = Number(me.inventory?.[c.id] || 0);
+      const curPrice = Number(prices[c.id] || c.basePrice || 0);
+      const avg = Number(me.avgCosts?.[c.id] || 0);
+      const pnlPct = avg > 0 ? Math.round(((curPrice - avg) / avg) * 100) : null;
+      return { ...c, qty, curPrice, avg, totalVal: qty * curPrice, pnlPct };
+    })
+    .filter((x) => x.qty > 0);
+  const totalGoodsVal = ownedGoods.reduce((sum, g) => sum + g.totalVal, 0);
+
+  const ownedGear = (catalog.gear || [])
+    .map((g) => ({ ...g, qty: Number(me.gear?.[g.id] || 0), usable: USABLE_GEAR_IDS.has(g.id) }))
+    .filter((g) => g.qty > 0);
+
+  body.innerHTML = `
+    <div class="pipe-row" style="padding:10px 14px">
+      <span>보유 은화: <strong>${me.silver.toLocaleString()}냥</strong></span>
+      <span>화물 추정 평가액: <strong style="color:var(--amber)">${totalGoodsVal.toLocaleString()}냥</strong></span>
+      <span>행동력: <strong>${me.ap}/${me.maxAp}</strong></span>
+    </div>
+
+    <div class="gm-card">
+      <div class="section-head" style="margin-bottom:8px">
+        <h3>📦 보유 밀수 화물 (${ownedGoods.reduce((a, b) => a + b.qty, 0)}개)</h3>
+        <button type="button" id="bagGoMarketBtn" class="btn-amber-sm">백당 주식판 매도 ↗</button>
+      </div>
+      ${ownedGoods.length ? `
+        <div class="commodity-list">
+          ${ownedGoods.map((g) => `
+            <div class="commodity-row">
+              <div class="commodity-info">
+                <strong>${esc(g.name)} × ${g.qty}개</strong>
+                <span class="sub">현재가 ${g.curPrice.toLocaleString()}냥 · 평가액 ${g.totalVal.toLocaleString()}냥${g.avg > 0 ? ` · 평단가 ${g.avg.toLocaleString()}냥 (${g.pnlPct >= 0 ? `+${g.pnlPct}%` : `${g.pnlPct}%`})` : ''}</span>
+              </div>
+              <strong class="price-tag">${g.totalVal.toLocaleString()}냥</strong>
+            </div>
+          `).join('')}
+        </div>
+      ` : '<p class="muted-line" style="margin:0">보유 중인 밀수 화물이 없습니다. [백당 주식판]에서 시세를 보고 매입해 보세요!</p>'}
+    </div>
+
+    <div class="gm-card">
+      <div class="section-head" style="margin-bottom:8px">
+        <h3>🧰 특수 장비 · 소모품 (${ownedGear.reduce((a, b) => a + b.qty, 0)}개)</h3>
+        <button type="button" id="bagGoOrdersBtn" class="btn-ghost-sm">공방·암시장 ↗</button>
+      </div>
+      ${ownedGear.length ? `
+        <div class="commodity-list">
+          ${ownedGear.map((g) => `
+            <div class="commodity-row">
+              <div class="commodity-info">
+                <strong>${esc(g.name)} × ${g.qty}개</strong>
+                <span class="sub">${esc(g.desc)}</span>
+              </div>
+              ${g.usable
+                ? `<button type="button" class="btn-amber-sm" data-bag-use="${g.id}">사용</button>`
+                : '<small class="muted-line">자동 발동</small>'}
+            </div>
+          `).join('')}
+        </div>
+      ` : '<p class="muted-line" style="margin:0">보유 중인 특수 장비가 없습니다. [백당 주식판] 하단 중립 4길드 공방에서 제작할 수 있습니다.</p>'}
+    </div>
+  `;
+
+  body.querySelector('#bagGoMarketBtn')?.addEventListener('click', () => {
+    bagDialog.close();
+    switchTab('market');
+  });
+  body.querySelector('#bagGoOrdersBtn')?.addEventListener('click', () => {
+    bagDialog.close();
+    switchTab('orders');
+  });
+  body.querySelectorAll('[data-bag-use]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('item.use', { itemId: btn.dataset.bagUse });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+}
+
+function openBagModal() {
+  if (!state?.me) return openAuthModal('login');
+  renderBagDialog();
+  if (!bagDialog.open) bagDialog.showModal();
 }
 
 function maybeShowFirstGuide() {
@@ -691,6 +793,7 @@ function initAuthForms() {
   });
 
   $('#guideBtn')?.addEventListener('click', () => openGuideModal(0));
+  $('#bagBtn')?.addEventListener('click', () => openBagModal());
 
   $('#ticketForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -935,6 +1038,15 @@ function renderHeaderAndTicker() {
   $('#gmUnreadBadge').classList.toggle('hidden', unread === 0);
 
   $('#authBtn').textContent = state.me ? state.me.displayName : (state.config?.s1Only ? '시즌 1 로그인' : '입장 · 로그인');
+  const bagBtn = $('#bagBtn');
+  if (bagBtn) {
+    bagBtn.classList.toggle('hidden', !state.me);
+    if (state.me) {
+      const cnt = getMyTotalBagCount(state.me);
+      bagBtn.textContent = cnt > 0 ? `🎒 가방 (${cnt})` : '🎒 가방';
+    }
+  }
+  if (bagDialog?.open) renderBagDialog();
 }
 
 function destroyTabControllers() {
@@ -1344,6 +1456,18 @@ function updateHarborPanels() {
             <div class="pass-stat"><span>명성</span><strong>${me.fame}</strong></div>
             <div class="pass-stat"><span>주의도</span><strong>${me.heat}%</strong></div>
           </div>
+          ${(() => {
+            const bagSummary = [
+              ...(catalog.commodities || []).filter((c) => (me.inventory?.[c.id] || 0) > 0).map((c) => `${c.name.split(' ')[0]} ×${me.inventory[c.id]}`),
+              ...(catalog.gear || []).filter((g) => (me.gear?.[g.id] || 0) > 0).map((g) => `${g.name} ×${me.gear[g.id]}`),
+            ];
+            return `
+              <div class="pipe-row" style="margin-top:8px;padding:7px 10px">
+                <span style="font-size:12px">🎒 <strong>내 소지품:</strong> ${bagSummary.length ? esc(bagSummary.slice(0, 4).join(' · ')) + (bagSummary.length > 4 ? ` 외 ${bagSummary.length - 4}종` : '') : '비어 있음'}</span>
+                <button type="button" id="passOpenBagBtn" class="btn-ghost-sm" style="padding:3px 8px;font-size:11.5px">가방 열기</button>
+              </div>
+            `;
+          })()}
           ${travel ? `
             <div class="voyage-bar">
               <strong>⚓ 항로 이동 중 · ${esc(getDistrict(travel.fromId)?.shortName)} → ${esc(getDistrict(travel.toId)?.shortName)} (<span id="voyageCountdown">${remainSec}초 후 입항</span>)</strong>
@@ -1404,7 +1528,8 @@ function updateHarborPanels() {
         </div>
       </article>
     `;
-    sideEl.querySelector('#passJoinBtn')?.addEventListener('click', () => openAuthModal(state.config?.inviteOnly ? 'register' : 'login'));
+    sideEl.querySelector('#passJoinBtn')?.addEventListener('click', () => openAuthModal(state.config?.s1Only ? 'login' : (state.config?.inviteOnly ? 'register' : 'login')));
+    sideEl.querySelector('#passOpenBagBtn')?.addEventListener('click', () => openBagModal());
     sideEl.querySelector('#goNewsBtn')?.addEventListener('click', () => switchTab('news'));
     sideEl.querySelector('#quickShareBtn')?.addEventListener('click', () => openShareCard(latestNews?.id));
     sideEl.querySelector('#goDmBtn')?.addEventListener('click', () => switchTab('chat', { chatChannel: 'dm' }));
