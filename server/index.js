@@ -166,7 +166,7 @@ export function createNoirServer(options = {}) {
 
   const staticCache = buildStaticCache(options.publicDir || PUBLIC_DIR);
   const rateLimiter = createRateLimiter({ windowMs: 10_000, maxEvents: 45 });
-  const loginLimiter = createRateLimiter({ windowMs: 60_000, maxEvents: 12 });
+  const loginLimiter = createRateLimiter({ windowMs: 60_000, maxEvents: 30 });
 
   // 정적 카탈로그 (최초 접속 connected 시 1회만 전송)
   const staticCatalog = Object.freeze({
@@ -499,15 +499,16 @@ export function createNoirServer(options = {}) {
         return reply({ ok: true, token: res.token, userId: res.user.id });
       }
 
-      // 3. 로그인 (선문야사 시즌 1 실시간 API 연동 + 무가입 자동 전환 포함 · IP별 60초 12회 제한)
+      // 3. 로그인 (선문야사 시즌 1 실시간 API 연동 + 무가입 자동 전환 포함 · IP+아이디별 60초 30회 제한)
       if (type === 'auth.login') {
-        if (!loginLimiter.allow(`ip:${meta.ip}`)) {
+        const loginKey = `ip:${meta.ip}:${String(payload?.username || '').trim().toLowerCase().slice(0, 20)}`;
+        if (!loginLimiter.allow(loginKey)) {
           return reply({ ok: false, error: '로그인 시도가 너무 잦습니다. 1분 후 다시 시도해 주세요.' });
         }
         const res = await loginAccountAsync(state, payload, env);
         if (!res.ok) return reply(res);
         meta.userId = res.user.id;
-        storage.saveNow(state);
+        storage.scheduleSave(1500);
         if (res.provisionedFromS1) broadcastState();
         else sendStateToOne(ws);
         return reply({ ok: true, token: res.token, userId: res.user.id, provisionedFromS1: Boolean(res.provisionedFromS1) });

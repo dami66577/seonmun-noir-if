@@ -94,6 +94,10 @@ function cleanText(raw, maxLen = 200) {
   return String(raw ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
 }
 
+function normalizeUsernameKey(raw) {
+  return cleanText(raw, 40).normalize('NFC').toLowerCase();
+}
+
 function createInitialDistricts() {
   const out = {};
   for (const d of DISTRICTS) {
@@ -405,6 +409,21 @@ export function ensureStateIntegrity(state, env = process.env) {
   if (!Array.isArray(state.hallOfFame)) state.hallOfFame = [];
   if (!state.stats) state.stats = { totalTrades: 0, totalSaltScams: 0 };
   if (!state.legacyDirectory) state.legacyDirectory = {};
+  // 기존 저장된 키도 NFC·소문자 기준으로 재인덱싱 (iOS/macOS 한글 자소 분리 로그인 실패 방지)
+  for (const [k, v] of Object.entries(state.legacyDirectory)) {
+    const nk = normalizeUsernameKey(v?.username || k);
+    if (nk && nk !== k) {
+      state.legacyDirectory[nk] = { ...v, username: nk };
+      delete state.legacyDirectory[k];
+    }
+  }
+  for (const [k, uid] of Object.entries(state.usernames)) {
+    const nk = normalizeUsernameKey(k);
+    if (nk && nk !== k) {
+      state.usernames[nk] = uid;
+      delete state.usernames[k];
+    }
+  }
   ensureNoirState(state);
 
   // 기존 유저 필수 필드 보정
@@ -867,10 +886,10 @@ export function importLegacyDirectory(state, entries = []) {
   if (!state.legacyDirectory) state.legacyDirectory = {};
   let imported = 0;
   for (const row of entries) {
-    const username = cleanText(row?.username || row?.id, 20).toLowerCase();
+    const username = normalizeUsernameKey(row?.username || row?.id);
     const passwordHash = String(row?.passwordHash || row?.password_hash || '').trim();
     if (!username || !passwordHash) continue;
-    const displayName = cleanText(row?.displayName || row?.daoName || row?.dao_name || username, 18);
+    const displayName = cleanText(row?.displayName || row?.daoName || row?.dao_name || username, 18).normalize('NFC');
     const sectId = SECT_MAP[row?.sectId || row?.sect_id] ? (row.sectId || row.sect_id) : 'hwayang';
     state.legacyDirectory[username] = {
       username,
@@ -932,8 +951,8 @@ function autoProvisionLegacyUser(state, { username, displayName, passwordHash, s
 }
 
 export function loginAccount(state, payload) {
-  const rawUsername = cleanText(payload?.username, 20);
-  const username = rawUsername.toLowerCase();
+  const rawUsername = cleanText(payload?.username, 40).normalize('NFC');
+  const username = normalizeUsernameKey(rawUsername);
   const password = String(payload?.password || '');
   const userId = state.usernames[username];
 
@@ -976,14 +995,15 @@ export function loginAccount(state, payload) {
  * 3) 실시간 시즌 1 서버(S1_AUTH_URL) POST /api/login + GET /api/save/main으로 도호·선문 자동 동기화 후 즉시 입장
  */
 export async function loginAccountAsync(state, payload, env = process.env) {
-  const rawUsername = cleanText(payload?.username, 20);
-  const username = rawUsername.toLowerCase();
+  const rawUsername = cleanText(payload?.username, 40).normalize('NFC');
+  const username = normalizeUsernameKey(rawUsername);
   const password = String(payload?.password || '');
   if (!rawUsername || !password) {
     return { ok: false, error: '아이디와 비밀번호를 모두 입력해 주세요.' };
   }
 
   const s1Url = resolveS1AuthUrl(state, env);
+  const hasLegacyDir = Object.keys(state.legacyDirectory || {}).length > 0;
   const existingId = state.usernames[username];
   const existingUser = existingId ? state.users[existingId] : null;
 
@@ -1008,7 +1028,7 @@ export async function loginAccountAsync(state, payload, env = process.env) {
         const token = issueSessionToken(state, existingUser.id);
         return { ok: true, user: existingUser, token, syncedPasswordFromS1: true };
       }
-      if (s1Check.unreachable) return { ok: false, error: s1Check.error };
+      if (s1Check.unreachable && !hasLegacyDir) return { ok: false, error: s1Check.error };
     }
     return { ok: false, error: '아이디 또는 비밀번호가 올바르지 않습니다.' };
   }
@@ -1022,6 +1042,11 @@ export async function loginAccountAsync(state, payload, env = process.env) {
   if (s1Url) {
     const s1 = await authenticateWithSeason1(s1Url, rawUsername, password);
     if (!s1.ok) {
+      // 이미 시즌 1 백업 명부가 동기화되어 있는데 시즌 1 서버가 점검(503) 응답을 준 경우:
+      // 없는 아이디(오타)를 쳐서 점검 문구가 뜨는 오해 방지!
+      if (s1.unreachable && hasLegacyDir) {
+        return { ok: false, error: '일치하는 선문야사 시즌 1 아이디를 찾을 수 없습니다. 아이디 철자와 공백을 확인해 주세요.' };
+      }
       return { ok: false, error: s1.error || '선문야사 시즌 1 로그인에 실패했습니다.' };
     }
     const provisioned = autoProvisionLegacyUser(state, {
