@@ -980,6 +980,35 @@ dialog::backdrop { background: rgba(7, 12, 18, 0.72); backdrop-filter: blur(2px)
   font-size: 13px;
 }
 
+.guide-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.guide-step-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: pointer;
+}
+.guide-step-pill.is-active {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 20%, var(--surface));
+  color: var(--ink);
+}
+.guide-card {
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.guide-card h2 { margin: 0; font-size: 18px; color: var(--amber); }
+.guide-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; line-height: 1.55; }
+.guide-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+
 .toast-stack { position: fixed; right: 16px; bottom: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 32px)); }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--jade); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); font-size: 13px; font-weight: 600; }
 .toast.is-error { border-color: var(--seal); }

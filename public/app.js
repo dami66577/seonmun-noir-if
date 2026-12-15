@@ -20,6 +20,7 @@ import {
 const STORAGE_TOKEN_KEY = 'seonmun_noir_token';
 const STORAGE_GM_KEY = 'seonmun_noir_gm_key';
 const STORAGE_WORK_KEY = 'seonmun_noir_work_mode';
+const STORAGE_GUIDE_SEEN_KEY = 'seonmun_noir_guide_seen_v1';
 
 let ws = null;
 let reconnectAttempt = 0;
@@ -56,6 +57,7 @@ const gmDialog = $('#gmDialog');
 const ticketDialog = $('#ticketDialog');
 const shareCardDialog = $('#shareCardDialog');
 const duelDialog = $('#duelDialog');
+const guideDialog = $('#guideDialog');
 
 function esc(str) {
   return String(str ?? '')
@@ -113,6 +115,137 @@ const gmController = createGmController({
   gmBody: $('#gmBody'),
   gmTicketTabBadge: $('#gmTicketTabBadge'),
 });
+
+const GUIDE_PAGES = [
+  {
+    short: '1. 세계관·시즌',
+    title: '⚓ 1단계 — 1930년대 동아시아 항구, 백당전선(白糖戰線)',
+    bullets: [
+      '<strong>《선문야사》 12선문 평행세계 느와르 IF</strong>입니다. 백도 5대 상회 vs 흑도 3대 방파 vs 중립 4대 불가침 길드(백약곡·현천기문·천공각·화후각)가 항구와 <strong>"주어 없는 흰 가루(설탕?)"</strong> 시장을 두고 격돌합니다.',
+      '<strong>2주(14일) 시즌 리셋제</strong>로 운영되며, 시즌이 바뀌어도 <strong>계정 · 시즌1 동문 인장 · 누적 훈장 · 명예의 전당</strong>은 영구 보존됩니다.',
+      '<strong>행동력(AP)</strong>은 20분마다 1씩 자동 회복되며, 시즌 1일차에는 <code>명부·전당</code>에서 이번 시즌 소속 선문을 바꿀 수 있습니다.',
+    ],
+    tip: '💡 처음 입장하셨다면 항만 해도 상단의 [📋 오늘의 부두 지령 3종]부터 순서대로 깨면 620냥+AP 보너스를 바로 챙길 수 있어요!',
+    gotoTab: 'harbor',
+    gotoLabel: '항만 해도 보기',
+  },
+  {
+    short: '2. 주식·밀수·유치장',
+    title: '📈 2단계 — 백당 주식판 & 불시검문 1시간 유치장',
+    bullets: [
+      '<code>백당 주식판</code>에서 45초마다 출렁이는 시세 차트를 보고 <strong>쌀 때 매입 → 비쌀 때 매도</strong>하세요. 내 평균매입가와 실시간 손익(%)이 자동 계산됩니다.',
+      '<strong>중립 4길드 공방</strong>: 백약곡에서 <code>원당 → 흰 가루(설탕?)</code> 정제, 화후 양과자점에서 <code>흰 가루 + 홍차 → 특제 밀크티 상자</code>로 세탁하면 단속률이 뚝 떨어지고 초고가로 팔립니다!',
+      '<strong>🚨 불시검문 주의!</strong> 단속 구역에서 흰 가루(설탕?)를 팔다 걸리면 <em>"카스텔라용 설탕입니다!"</em> 우기다 <strong>실제 시간 1시간 세관 유치장</strong>에 수감됩니다. (보석금 석방 / 동문 구출 / 천공각 위조 통행증으로 회피 가능)',
+    ],
+    tip: '💡 현천정보국에서 다음 틱 시세 찌라시를 미리 사거나, 1시간 유치장에 갇히면 [📸 머그샷 카드]로 X에 자랑할 수 있습니다!',
+    gotoTab: 'market',
+    gotoLabel: '백당 주식판으로 이동',
+  },
+  {
+    short: '3. 비무·백약의원·복수',
+    title: '⚔️ 3단계 — 1:1 3합 비무 강탈 & 백약의원 입원·피의 빚',
+    bullets: [
+      '<code>항만 해도</code>에서 2.5D 지도를 클릭해 부두를 이동(15초)하고, <strong>같은 부두에 있는 유저에게 1:1 3합 비무 강탈</strong>을 걸 수 있습니다! (중립 성지 화후각 거리는 불가침)',
+      '본편처럼 <strong>작전(상성 +22%) + 3합 초식(선문 비기 포함)</strong>으로 승부합니다. <strong>이기면 상대의 흰 가루·밀크티·은화를 물리적으로 강탈!</strong>',
+      '<strong>지면 피떡이 되어 25~40분간 백약의원 입원!</strong> (거래·이동 불가) <strong>백약곡 소속 의원</strong>이 무료 왕진 치료로 즉시 퇴원시켜 줄 수 있으며(의원은 수임료 180냥 획득!), <strong>🩸 피의 빚(2시간 복수 표식)</strong>으로 퇴원 후 <strong>+18% 분노 복수전</strong>을 걸 수 있습니다.',
+    ],
+    tip: '💡 [조직·암투] 탭에서 "내 방어 비무 3합 덱"을 미리 짜두면 남이 털러 왔을 때 역관광시킬 수 있습니다!',
+    gotoTab: 'syndicate',
+    gotoLabel: '비무·방어덱 설정하기',
+  },
+  {
+    short: '4. 항쟁·숙청·암투',
+    title: '🕵️ 4단계 — 심야 항쟁 · 3분 숙청 재판 · 마피아 암투',
+    bullets: [
+      '<strong>🔥 심야 항쟁 (15분 전면전)</strong>: 항쟁이 선포된 부두에서는 <strong>비무 AP가 반값(1 AP)</strong>이 되며, 적을 피떡으로 만들 때마다 적 구역 점령도가 <strong>-18% 직격</strong>! 승리 진영 참전자 전원 배당 +350냥!',
+      '<strong>⚖️ 심야 숙청 재판 (3분 청문회)</strong>: 같은 진영 내 <strong>이중 스파이(밀정)</strong> 의심자를 3분 실시간 찬반 투표에 회부! 가결 시 은화 25% 몰수 + 백약의원 30분행. 진짜 스파이면 전원 포상, 억울한 동문이면 마녀사냥 내분!',
+      '<strong>관우상 의형제 & 배신</strong>: 같은 구역 보너스 +15%·보석금 30% 할인, 단 언제든 <strong>등 뒤에 칼을 꽂고 은화 20% 탈취</strong> 가능! 그 외 <strong>현상수배 · 블라인드 경매 · 익명 공중전화 · 전당포</strong>가 준비돼 있습니다.',
+    ],
+    tip: '💡 상단 [흑야 속보] 킬피드에서 실시간 비무 후송·항쟁·숙청 재판 상황을 한눈에 볼 수 있습니다!',
+    gotoTab: 'syndicate',
+    gotoLabel: '조직·암투 본부 열기',
+  },
+  {
+    short: '5. RP 극장·주사위',
+    title: '🎭 5단계 — 4종 RP 극장 · /주사위 · 호외 X 공유',
+    bullets: [
+      '<code>부두 무전</code> 탭 및 우하단 <strong>💬 실시간 채팅</strong> 서랍에서 <strong>광장 / 진영 / 🎭 RP / 📢 알림</strong>으로 깔끔하게 나뉘어 대화할 수 있습니다.',
+      '<strong>RP 극장 4단 채널</strong>: <strong>부두전체 RP · 현재 부두(같은 위치) · 진영 RP · 단체(선문) RP</strong>로 세세하게 나눠 몰입할 수 있습니다.',
+      '채팅창에 <code>*코트 깃을 세우며 웃는다*</code>처럼 별표로 감싸면 <strong>느와르 지문 이탤릭</strong>으로 표시되고, <code>/주사위</code> (또는 <code>🎲</code> 버튼, <code>/주사위 20 사유</code>)로 <strong>서버 권위 난수 판정</strong>을 굴릴 수 있습니다!',
+    ],
+    tip: '💡 상단의 [❓ 가이드] 버튼으로 언제든 다시 볼 수 있고, [💼] 버튼은 회사/몰컴용 물류 장부 위장 모드입니다!',
+    gotoTab: 'chat',
+    gotoLabel: '부두 무전·RP 극장 가기',
+  },
+];
+
+let guideStepIdx = 0;
+
+function renderGuideDialog() {
+  const body = $('#guideBody');
+  if (!body) return;
+  const page = GUIDE_PAGES[guideStepIdx] || GUIDE_PAGES[0];
+  const isFirst = guideStepIdx === 0;
+  const isLast = guideStepIdx === GUIDE_PAGES.length - 1;
+  body.innerHTML = `
+    <div class="guide-steps">
+      ${GUIDE_PAGES.map((p, idx) => `
+        <button type="button" class="guide-step-pill${idx === guideStepIdx ? ' is-active' : ''}" data-guide-step="${idx}">${p.short}</button>
+      `).join('')}
+    </div>
+    <div class="guide-card">
+      <h2>${page.title}</h2>
+      <ul class="guide-list">
+        ${page.bullets.map((b) => `<li>${b}</li>`).join('')}
+      </ul>
+      <p class="muted-line" style="margin:4px 0 0;padding:8px 10px;border-radius:6px;background:color-mix(in srgb, var(--amber) 10%, var(--surface))">${page.tip}</p>
+    </div>
+    <div class="guide-nav">
+      <button type="button" id="guidePrevBtn" class="btn-ghost-sm" ${isFirst ? 'disabled' : ''}>← 이전</button>
+      <div class="trade-controls">
+        <button type="button" id="guideJumpBtn" class="btn-ghost-sm">${page.gotoLabel} ↗</button>
+        ${isLast
+          ? '<button type="button" id="guideFinishBtn" class="btn-amber-sm">⚓ 이해 완료! 제0부두로 출발</button>'
+          : '<button type="button" id="guideNextBtn" class="btn-amber-sm">다음 단계 →</button>'}
+      </div>
+    </div>
+  `;
+  body.querySelectorAll('[data-guide-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      guideStepIdx = Number(btn.dataset.guideStep) || 0;
+      renderGuideDialog();
+    });
+  });
+  body.querySelector('#guidePrevBtn')?.addEventListener('click', () => {
+    if (guideStepIdx > 0) { guideStepIdx -= 1; renderGuideDialog(); }
+  });
+  body.querySelector('#guideNextBtn')?.addEventListener('click', () => {
+    if (guideStepIdx < GUIDE_PAGES.length - 1) { guideStepIdx += 1; renderGuideDialog(); }
+  });
+  body.querySelector('#guideJumpBtn')?.addEventListener('click', () => {
+    localStorage.setItem(STORAGE_GUIDE_SEEN_KEY, '1');
+    guideDialog.close();
+    switchTab(page.gotoTab);
+  });
+  body.querySelector('#guideFinishBtn')?.addEventListener('click', () => {
+    localStorage.setItem(STORAGE_GUIDE_SEEN_KEY, '1');
+    guideDialog.close();
+    toast('⚓ 환영합니다! 오늘의 부두 지령 3종부터 시작해 보세요!');
+  });
+}
+
+function openGuideModal(step = 0) {
+  guideStepIdx = step;
+  renderGuideDialog();
+  if (!guideDialog.open) guideDialog.showModal();
+}
+
+function maybeShowFirstGuide() {
+  if (!state?.me) return;
+  if (localStorage.getItem(STORAGE_GUIDE_SEEN_KEY) === '1') return;
+  localStorage.setItem(STORAGE_GUIDE_SEEN_KEY, '1');
+  openGuideModal(0);
+}
 
 /* ---------------- Modern Web Guidance: light-dismiss fallback & dark mode ---------------- */
 function initDialogs() {
@@ -307,6 +440,7 @@ function connectWs() {
       state = msg.state;
       scheduleRender();
       maybeOpenInviteModal();
+      if (state?.me) maybeShowFirstGuide();
       return;
     }
     if (msg.type === 'reply' && msg.reqId && pendingReqs.has(msg.reqId)) {
@@ -531,6 +665,8 @@ function initAuthForms() {
   $('#ticketBtn').addEventListener('click', () => {
     if (!ticketDialog.open) ticketDialog.showModal();
   });
+
+  $('#guideBtn')?.addEventListener('click', () => openGuideModal(0));
 
   $('#ticketForm').addEventListener('submit', async (e) => {
     e.preventDefault();
