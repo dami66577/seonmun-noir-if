@@ -474,7 +474,7 @@ export function syncUserAp(user) {
   const intervalMs = GAME_META.apRegenMinutes * 60 * 1000;
   if (!s.lastApAt) s.lastApAt = now;
   if (s.ap >= GAME_META.maxAp) {
-    // 풀 AP 상태에서는 기준 시각을 최신으로 유지해, 소모 직후부터 정확히 15분 카운트다운 시작
+    // 풀 AP 상태에서는 기준 시각을 최신으로 유지해, 소모 직후부터 정확히 회복 카운트다운 시작
     s.lastApAt = now;
   } else {
     const elapsed = now - s.lastApAt;
@@ -483,6 +483,17 @@ export function syncUserAp(user) {
       s.ap = Math.min(GAME_META.maxAp, s.ap + gained);
       s.lastApAt = s.ap >= GAME_META.maxAp ? now : s.lastApAt + gained * intervalMs;
     }
+  }
+  // 주의도(heat) 자연 냉각: 5분마다 자동으로 -2%씩 서서히 식음
+  if (!s.lastHeatCoolAt) s.lastHeatCoolAt = now;
+  if ((s.heat || 0) > 0) {
+    const coolSteps = Math.floor((now - s.lastHeatCoolAt) / intervalMs);
+    if (coolSteps > 0) {
+      s.heat = Math.max(0, s.heat - coolSteps * 2);
+      s.lastHeatCoolAt = s.heat === 0 ? now : s.lastHeatCoolAt + coolSteps * intervalMs;
+    }
+  } else {
+    s.lastHeatCoolAt = now;
   }
   if (s.hospitalUntil && now >= s.hospitalUntil) {
     s.hospitalUntil = 0;
@@ -1362,6 +1373,34 @@ export function performGuildAction(state, user, { action, itemId }) {
     user.season.hospitalUntil = 0;
     user.season.heat = Math.max(0, user.season.heat - 10);
     return { ok: true, message: '백약의원 비방으로 중상과 세관 주의도를 말끔히 가라앉혔습니다.' };
+  }
+
+  if (action === 'bribe_customs') {
+    if ((user.season.heat || 0) <= 0) return { ok: false, error: '이미 세관 주의도가 0%입니다. 떡값을 낭비할 필요가 없습니다!' };
+    if (user.season.ap < 1) return { ok: false, error: '행동력(AP)이 1 이상 필요합니다.' };
+    const isDiscount = sect.id === 'hyeoncheon' || sect.id === 'hwahugak';
+    const cost = isDiscount ? 125 : 180;
+    if (user.season.silver < cost) return { ok: false, error: `세관 떡값(${cost}냥)이 부족합니다. 무료 알리바이 잠복을 이용해 보세요!` };
+    user.season.ap -= 1;
+    user.season.silver -= cost;
+    const before = user.season.heat;
+    user.season.heat = Math.max(0, before - 35);
+    return {
+      ok: true,
+      message: `💵 항만 세관 감찰반에 떡값 ${cost}냥을 찔러 주의도를 낮췄습니다! (${before}% → ${user.season.heat}%)`,
+    };
+  }
+
+  if (action === 'alibi_tea') {
+    if ((user.season.heat || 0) <= 0) return { ok: false, error: '이미 세관 주의도가 0%입니다.' };
+    if (user.season.ap < 1) return { ok: false, error: '행동력(AP)이 1 이상 필요합니다.' };
+    user.season.ap -= 1;
+    const before = user.season.heat;
+    user.season.heat = Math.max(0, before - 20);
+    return {
+      ok: true,
+      message: `🧁 화후 양과자점에서 조용히 홍차를 마시며 알리바이를 만들었습니다! 주의도 ${before}% → ${user.season.heat}%`,
+    };
   }
 
   return { ok: false, error: '알 수 없는 길드 행동입니다.' };

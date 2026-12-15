@@ -1468,6 +1468,15 @@ function updateHarborPanels() {
               </div>
             `;
           })()}
+          ${(me.heat || 0) > 0 ? `
+            <div class="pipe-row" style="margin-top:6px;padding:7px 10px;border-color:color-mix(in srgb, var(--seal) 38%, var(--border))">
+              <span style="font-size:12px">🚨 <strong>주의도 ${me.heat}%</strong> <small class="muted-line">(5분당 -2% 자연냉각)</small></span>
+              <div class="trade-controls" style="gap:4px">
+                <button type="button" class="btn-ghost-sm" style="padding:3px 7px;font-size:11px" data-pass-guild="alibi_tea">🧁 잠복 -20%(무료)</button>
+                <button type="button" class="btn-amber-sm" style="padding:3px 7px;font-size:11px" data-pass-guild="bribe_customs">💵 떡값 -35%(${me.sectId === 'hyeoncheon' || me.sectId === 'hwahugak' ? 125 : 180}냥)</button>
+              </div>
+            </div>
+          ` : ''}
           ${travel ? `
             <div class="voyage-bar">
               <strong>⚓ 항로 이동 중 · ${esc(getDistrict(travel.fromId)?.shortName)} → ${esc(getDistrict(travel.toId)?.shortName)} (<span id="voyageCountdown">${remainSec}초 후 입항</span>)</strong>
@@ -1530,6 +1539,12 @@ function updateHarborPanels() {
     `;
     sideEl.querySelector('#passJoinBtn')?.addEventListener('click', () => openAuthModal(state.config?.s1Only ? 'login' : (state.config?.inviteOnly ? 'register' : 'login')));
     sideEl.querySelector('#passOpenBagBtn')?.addEventListener('click', () => openBagModal());
+    sideEl.querySelectorAll('[data-pass-guild]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await callRpc('guild.action', { action: btn.dataset.passGuild });
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
     sideEl.querySelector('#goNewsBtn')?.addEventListener('click', () => switchTab('news'));
     sideEl.querySelector('#quickShareBtn')?.addEventListener('click', () => openShareCard(latestNews?.id));
     sideEl.querySelector('#goDmBtn')?.addEventListener('click', () => switchTab('chat', { chatChannel: 'dm' }));
@@ -1779,6 +1794,20 @@ function renderMarketTab() {
               <span class="sub">화후각 무료 / 타 선문 80냥 · 단속률 극소 · 초고가 명품 납품! (AP 1)</span>
             </div>
             <button type="button" class="btn-amber-sm" data-guild="blend_milktea" ${!me ? 'disabled' : ''}>밀크티 제조</button>
+          </div>
+          <div class="commodity-row">
+            <div class="commodity-info">
+              <strong>💵 세관 감찰반 떡값 뇌물 (주의도 -35%)</strong>
+              <span class="sub">현천기문·화후각 125냥 / 타 선문 180냥 · 세관 단속 주의도를 단번에 세탁 (AP 1)</span>
+            </div>
+            <button type="button" class="btn-amber-sm" data-guild="bribe_customs" ${!me ? 'disabled' : ''}>떡값 세탁</button>
+          </div>
+          <div class="commodity-row">
+            <div class="commodity-info">
+              <strong>🧁 화후 양과자점 알리바이 잠복 (주의도 -20%)</strong>
+              <span class="sub">무료(0냥) · 조용히 홍차 마시며 수사망 회피 (AP 1 · 5분마다 자동 -2% 냉각)</span>
+            </div>
+            <button type="button" class="btn-ghost-sm" data-guild="alibi_tea" ${!me ? 'disabled' : ''}>잠복 세탁</button>
           </div>
           ${me?.sectId === 'baekyak' ? `
             <div class="commodity-row">
