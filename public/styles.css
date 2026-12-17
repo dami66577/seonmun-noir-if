@@ -1141,3 +1141,152 @@ body.is-curfew::after {
   border-color: var(--seal);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--seal) 30%, transparent);
 }
+
+/* ==================== 반응형 창 너비 추적 & 노안 친화 가독성 패치 ==================== */
+:root {
+  --muted: light-dark(#42505d, #b6c8d8);
+  --container-max: min(1680px, 100%);
+  --gutter: clamp(12px, 2vw, 28px);
+}
+
+html { font-size: 16px; }
+html[data-font-scale="large"] { font-size: 18px; }
+html[data-font-scale="xlarge"] { font-size: 20px; }
+
+body {
+  font-size: 1rem;
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  overflow-x: hidden;
+}
+
+.font-scale-btn {
+  width: auto;
+  min-width: 34px;
+  padding: 0 8px;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+/* 창 너비를 늘이고 줄이는 대로 자연스럽게 따라오는 유동 컨테이너 */
+.topbar-inner,
+.ticker-inner,
+.season-banner,
+.shell,
+.killfeed-bar {
+  max-width: var(--container-max);
+  width: 100%;
+  padding-inline: var(--gutter);
+}
+.killfeed-bar {
+  width: calc(100% - var(--gutter) * 2);
+  max-width: calc(var(--container-max) - var(--gutter) * 2);
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+.killfeed-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* 모든 그리드·패널 자식 요소 가로 삐져나감 방지 */
+.harbor-desk > *,
+.grid-2 > *,
+.grid-equal > *,
+.quick-trio > *,
+.grid-cards > *,
+.field-row > *,
+.panel,
+.commodity-info,
+.dispatch-card,
+.pass-card,
+.trio-card {
+  min-width: 0;
+}
+
+.commodity-info {
+  flex: 1 1 240px;
+}
+.commodity-info strong { font-size: 1.04rem; line-height: 1.4; }
+.commodity-info .sub { font-size: 0.88rem; line-height: 1.55; margin-top: 2px; }
+.price-tag { font-size: 1.06rem; }
+.delta-up, .delta-down, .delta-flat,
+.owner-baek, .owner-heuk, .owner-contested,
+.customs-flag, .signal-buy, .signal-sell { font-size: 0.88rem; }
+
+.panel h2 { font-size: 1.22rem; line-height: 1.35; }
+.panel h3 { font-size: 1.05rem; line-height: 1.4; }
+.muted-line { font-size: 0.93rem; line-height: 1.6; }
+.intel-callout { font-size: 0.94rem; line-height: 1.6; }
+.rumor-box { font-size: 0.94rem; line-height: 1.6; }
+.nav-tab { font-size: 0.94rem; padding: 7px 12px; }
+.btn-amber-sm, .btn-accent-sm, .btn-ghost-sm, .btn-danger-sm {
+  font-size: 0.9rem;
+  padding: 7px 12px;
+  line-height: 1.35;
+}
+.flap-item { font-size: 0.86rem; }
+.flap-item small { font-size: 0.75rem; }
+.pass-stat span { font-size: 0.82rem; }
+.pass-stat strong { font-size: 0.98rem; }
+.pipe-row { font-size: 0.94rem; line-height: 1.5; flex-wrap: wrap; gap: 6px; }
+.news-item-head, .chat-meta, .hint { font-size: 0.86rem; }
+.newspaper-lead h3 { font-size: 1.4rem; line-height: 1.38; }
+.newspaper-lead p, .news-item p { font-size: 1rem; line-height: 1.7; }
+.chat-msg { font-size: 1rem; line-height: 1.62; padding: 10px 12px; }
+.data-table { font-size: 0.93rem; }
+.field, .check-row, .form-error, .legacy-fold summary, .seg-btn, .gm-tab { font-size: 0.92rem; }
+.guide-list { font-size: 0.96rem; line-height: 1.65; }
+.revenge-banner, .toast { font-size: 0.93rem; line-height: 1.5; }
+.noir-cutin { font-size: 0.95rem; }
+
+/* 폼·탭 줄바꿈 보강 (창 줄일 때 입력창·셀렉트 찌그러짐 방지) */
+.chat-form { flex-wrap: wrap; }
+.chat-form input,
+.chat-form select { min-width: min(180px, 100%); font-size: 0.96rem; }
+.segmented { flex-wrap: wrap; }
+.live-chat-drawer { width: min(440px, calc(100vw - 24px)); }
+.stock-chart-box svg { width: 100%; height: auto; display: block; }
+
+/* 중간 창 너비(반화면·태블릿·노안 확대 모드)에서 2열 찌그러짐 없이 깔끔하게 1열 전환 */
+@media (max-width: 1120px) {
+  .harbor-desk,
+  .grid-2,
+  .grid-equal {
+    grid-template-columns: 1fr;
+  }
+  .quick-trio {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .topbar-inner {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .top-tabs {
+    order: 3;
+    flex-basis: 100%;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+}
+
+/* 글자 크기 아주 크게(20px) 모드에서는 1280px 이하에서도 여유 있게 1열 전환 */
+@media (max-width: 1280px) {
+  html[data-font-scale="xlarge"] .harbor-desk,
+  html[data-font-scale="xlarge"] .grid-2,
+  html[data-font-scale="xlarge"] .grid-equal {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .quick-trio,
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+  .pass-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -389,6 +389,32 @@ function initThemeAndWorkMode() {
     toast(target === 'dark' ? '심야 항만 다크 모드로 전환했습니다.' : '활판 신문지 라이트 모드로 전환했습니다.');
   });
 
+  const fontScaleBtn = $('#fontScaleBtn');
+  if (fontScaleBtn) {
+    const scales = [
+      { id: 'normal', label: '가', toast: '글자 크기: 보통 (16px)' },
+      { id: 'large', label: '가+', toast: '글자 크기: 크게 (노안 친화 18px)' },
+      { id: 'xlarge', label: '가++', toast: '글자 크기: 아주 크게 (20px)' },
+    ];
+    const applyFontScale = (scaleId) => {
+      const idx = Math.max(0, scales.findIndex((s) => s.id === scaleId));
+      const cur = scales[idx];
+      if (cur.id === 'normal') delete document.documentElement.dataset.fontScale;
+      else document.documentElement.dataset.fontScale = cur.id;
+      fontScaleBtn.textContent = cur.label;
+      fontScaleBtn.classList.toggle('is-on', cur.id !== 'normal');
+      try { localStorage.setItem('seonmun_noir_font_scale', cur.id); } catch {}
+      return cur;
+    };
+    applyFontScale(localStorage.getItem('seonmun_noir_font_scale') || 'normal');
+    fontScaleBtn.addEventListener('click', () => {
+      const curId = document.documentElement.dataset.fontScale || 'normal';
+      const idx = scales.findIndex((s) => s.id === curId);
+      const next = applyFontScale(scales[(idx + 1) % scales.length].id);
+      toast(next.toast);
+    });
+  }
+
   const soundBtn = $('#soundToggleBtn');
   if (soundBtn) {
     soundBtn.textContent = isMuted() ? '🔇' : '🔊';
