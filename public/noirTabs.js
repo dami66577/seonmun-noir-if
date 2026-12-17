@@ -33,8 +33,118 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
   const turfWar = noir.turfWar || null;
   const myTrial = (mySide === 'baek' || mySide === 'heuk') ? noir.purgeTrials?.[mySide] : null;
   const killFeed = noir.killFeed || [];
+  const contracts = noir.contracts || [];
+  const completedContracts = new Set(me?.completedContractIds || []);
+  const roulette = noir.roulette || null;
+  const curfewActive = Boolean(noir.curfewActive);
+  const racketVault = noir.racketVault || { baek: 0, heuk: 0 };
+  const myVaultAmt = mySide === 'baek' ? racketVault.baek : mySide === 'heuk' ? racketVault.heuk : 0;
+  const richTargets = otherUsers.filter((u) => (u.silver || 0) >= 1200).sort((a, b) => (b.silver || 0) - (a.silver || 0));
+
+  const rouletteRemain = roulette ? Math.max(1, roulette.chamberSize - roulette.currentCup) : 6;
+  const rouletteRiskPct = roulette ? Math.round(100 / rouletteRemain) : 17;
 
   container.innerHTML = `
+    <!-- 🕶️ 암흑가 밀실 의뢰 & 🍵 독배(소금물 밀크티) 룰렛 -->
+    <div class="grid-equal" style="margin-bottom:16px">
+      <section class="panel" style="border-top:3px solid var(--amber)">
+        <div class="section-head">
+          <h2>🕶️ 암흑가 밀실 의뢰 게시판</h2>
+          <span class="muted-line">${curfewActive ? '<strong style="color:var(--seal)">🌙 심야 통금 보수 +20%!</strong>' : '주식판보다 짭짤한 뒷세계 한탕'}</span>
+        </div>
+        <div class="commodity-list">
+          ${contracts.length ? contracts.map((c) => {
+            const done = completedContracts.has(c.id);
+            const bonusTag = c.gearReward === 'forged_pass' ? ' + 위조통행증' : c.gearReward === 'wiretap_report' ? ' + 도청보고서' : c.kind === 'arson' ? ' + 적 점령 -12%' : '';
+            return `
+              <div class="commodity-row">
+                <div class="commodity-info">
+                  <strong>${esc(c.title)}</strong> <span class="muted-line">(잔여 ${c.slotsLeft}건)</span>
+                  <span class="sub">${esc(c.desc)}</span>
+                  <span class="sub">보수 <strong class="price-tag">${c.silverMin}~${c.silverMax}냥</strong> · 명성 +${c.fameReward}${bonusTag} · AP ${c.apCost}</span>
+                </div>
+                <button type="button" class="btn-amber-sm" data-exec-contract="${c.id}" ${!me || done ? 'disabled' : ''}>${done ? '수행 완료' : '의뢰 수행'}</button>
+              </div>
+            `;
+          }).join('') : '<p class="muted-line">새 암흑가 의뢰를 준비 중입니다…</p>'}
+        </div>
+      </section>
+
+      <section class="panel" style="border-top:3px solid var(--seal)">
+        <div class="section-head">
+          <h2>🍵 독배(소금물 밀크티) 러시안 룰렛</h2>
+          <span class="muted-line">${roulette ? `누적 판돈 ${roulette.pot.toLocaleString()}냥` : '6잔 중 1잔은 김장 소금물!'}</span>
+        </div>
+        ${roulette ? `
+          <p class="muted-line" style="margin-bottom:6px">
+            개장: <strong>${esc(roulette.hostName)}</strong> · 참가비 <strong>${roulette.ante.toLocaleString()}냥</strong> · 다음 잔 독배 확률 <strong class="customs-flag">${rouletteRiskPct}%</strong>
+          </p>
+          <div class="roulette-cups" aria-label="밀크티 6잔 상태">
+            ${Array.from({ length: roulette.chamberSize }).map((_, i) => {
+              const cls = i < roulette.currentCup ? 'is-safe' : i === roulette.currentCup ? 'is-next' : '';
+              return `<div class="roulette-cup ${cls}" title="${i + 1}번 잔">${i < roulette.currentCup ? '✓' : '🍵'}</div>`;
+            }).join('')}
+          </div>
+          <p class="muted-line" style="margin-bottom:10px">생존자(${roulette.survivorCount}명): ${esc((roulette.survivors || []).join(', '))} — 독배 당첨 시 생존자 전원 판돈 분배 + 당첨자 백약의원 10분!</p>
+          <button type="button" id="pullRouletteBtn" class="btn-danger-sm" ${!me ? 'disabled' : ''}>🍵 ${roulette.currentCup + 1}번째 잔 원샷 도전 (${roulette.ante.toLocaleString()}냥)</button>
+          ${(roulette.history || []).length ? `
+            <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border)">
+              ${roulette.history.slice(0, 3).map((h) => `<div style="font-size:12px;margin-bottom:2px" class="muted-line">• ${esc(h)}</div>`).join('')}
+            </div>
+          ` : ''}
+        ` : `
+          <p class="muted-line" style="margin-bottom:10px">6잔의 특제 밀크티 중 1잔에 극강의 김장 소금물을 섞어 돌려 마십니다. 끝까지 살아남으면 누적 판돈을 독식!</p>
+          <form id="startRouletteForm" class="chat-form">
+            <input type="number" name="ante" value="200" min="100" max="1000" step="50" style="max-width:130px" placeholder="판돈 (100~1000냥)">
+            <button type="submit" class="btn-danger-sm" ${!me ? 'disabled' : ''}>🍵 독배 룰렛 판 열기</button>
+          </form>
+        `}
+      </section>
+    </div>
+
+    <!-- ✉️ 주식판 큰손 협박장 & 💰 점령 구역 보호비 금고 -->
+    <div class="grid-equal" style="margin-bottom:16px">
+      <section class="panel" style="border-top:3px solid var(--seal)">
+        <div class="section-head">
+          <h2>✉️ 주식판 큰손 협박장 (2AP · 100냥)</h2>
+          <span class="muted-line">1,200냥 이상 보유 큰손 저격</span>
+        </div>
+        <p class="muted-line" style="margin-bottom:10px">주식판에서 돈 좀 번 큰손에게 은화 12%(200~1,500냥) 입막음 떡값을 요구합니다! 거절 시 흑야판 비리 폭로 + 세관 주의도 +25% + 혈채 발동!</p>
+        <form id="extortSendForm" class="stack-form">
+          <div class="chat-form">
+            <select name="targetUserId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px" ${richTargets.length ? '' : 'disabled'}>
+              ${richTargets.length
+                ? richTargets.map((u) => `<option value="${u.id}">${esc(u.displayName)} (${(u.silver || 0).toLocaleString()}냥 · ${esc(u.sectName)})</option>`).join('')
+                : '<option value="">1,200냥 이상 보유한 큰손 없음</option>'}
+            </select>
+            <button type="submit" class="btn-danger-sm" ${!me || !richTargets.length ? 'disabled' : ''}>✉️ 협박장 발송</button>
+          </div>
+          <input type="text" name="reason" maxlength="56" placeholder="협박 사유 (예: 낙하가 거래소 비밀 장부 사본을 쥐고 있다)">
+        </form>
+      </section>
+
+      <section class="panel" style="border-top:3px solid var(--jade)">
+        <div class="section-head">
+          <h2>💰 점령 구역 보호비(자릿세) 금고</h2>
+          <span class="muted-line">타 진영 매도액 4% 자동 징수</span>
+        </div>
+        <div class="commodity-list" style="margin-bottom:10px">
+          <div class="pipe-row">
+            <span>백도 연합 보호비 금고</span>
+            <strong class="price-tag">${(racketVault.baek || 0).toLocaleString()}냥</strong>
+          </div>
+          <div class="pipe-row">
+            <span>흑도 연합 보호비 금고</span>
+            <strong class="price-tag">${(racketVault.heuk || 0).toLocaleString()}냥</strong>
+          </div>
+        </div>
+        <p class="muted-line" style="margin-bottom:10px">진영 보스가 수금하면 보스 50% + 같은 진영 조직원 전원 50% 균등 배당됩니다. (최소 100냥)</p>
+        <button type="button" id="collectRacketBtn" class="btn-amber-sm" ${!isBoss || myVaultAmt < 100 ? 'disabled' : ''}>
+          ${isBoss ? `💰 보호비 금고 수금 (${myVaultAmt.toLocaleString()}냥)` : '보스 취임 후 수금 가능'}
+        </button>
+      </section>
+    </div>
+
     <div class="grid-equal" style="margin-bottom:16px">
       <!-- 🔥 심야 항쟁(구역 전면전 15분) -->
       <section class="panel" style="border-top:3px solid var(--seal)">
@@ -268,6 +378,38 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
       </section>
     </div>
   `;
+
+  container.querySelectorAll('[data-exec-contract]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('contract.execute', { contractId: btn.dataset.execContract });
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  container.querySelector('#startRouletteForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ante = Number(new FormData(e.currentTarget).get('ante'));
+    const res = await callRpc('roulette.start', { ante });
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#pullRouletteBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('roulette.pull');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#extortSendForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const res = await callRpc('extort.send', {
+      targetUserId: fd.get('targetUserId'),
+      reason: fd.get('reason'),
+    });
+    toast(res.ok ? res.message : res.error, !res.ok);
+    if (res.ok) form?.reset();
+  });
+  container.querySelector('#collectRacketBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('racket.collect');
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
 
   container.querySelector('#turfDeclareForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();

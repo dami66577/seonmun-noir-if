@@ -70,6 +70,22 @@ import {
   pushKillFeed,
   buildPublicNoirSnapshot,
 } from './noirOps.js';
+import {
+  ensureNoirV2State,
+  addAutoBounty,
+  sendExtortion,
+  respondExtortion,
+  collectRacketVault,
+  attemptJailBreakout,
+  ambushConvoyRescue,
+  visitDetainee,
+  executeUnderworldContract,
+  manipulateMarket,
+  startSaltRoulette,
+  pullSaltRoulette,
+  settleExpiredNoirV2,
+  buildPublicNoirV2Snapshot,
+} from './noirOpsV2.js';
 
 const MAX_CHAT_MESSAGES = 240;
 const MAX_NEWS_ARTICLES = 36;
@@ -1193,10 +1209,18 @@ export function performMarketTrade(state, user, { action, commodityId, qty, cutW
           authorName: '부두 감찰반',
           authorSect: 'hwahugak',
         });
+        addAutoBounty(
+          state,
+          user,
+          250,
+          '백당에 김장 소금 섞다 현장 적발',
+          '화후 양과자점',
+          { addNews, addSystemChat, pushDm, detainUserOneHour }
+        );
         return {
           ok: true,
           caught: true,
-          message: `소금 섞기가 들통났습니다! 화물 압수 + 합의금 ${fine.toLocaleString()}냥 차감 (흑야판 1면 보도)`,
+          message: `소금 섞기가 들통났습니다! 화물 압수 + 합의금 ${fine.toLocaleString()}냥 차감 + 화후 양과자점 현상수배 250냥 등록! (흑야판 1면 보도)`,
         };
       }
       mult *= 1.35;
@@ -1216,6 +1240,28 @@ export function performMarketTrade(state, user, { action, commodityId, qty, cutW
       mult *= 1.15;
     }
     let revenue = Math.round(price * amount * mult);
+
+    // 점령 구역 보호비(자릿세) 4% 징수 (타 진영 점령 부두에서 거래 시 해당 진영 금고에 적립)
+    let racketNote = '';
+    const curDistId = user.season.currentDistrictId || 'hwahu_bakery';
+    const curDistMeta = DISTRICT_MAP[curDistId];
+    const curDistState = state.districts?.[curDistId];
+    if (
+      curDistMeta &&
+      !curDistMeta.isSanctuary &&
+      curDistState &&
+      (curDistState.owner === 'baek' || curDistState.owner === 'heuk') &&
+      curDistState.owner !== sect.side
+    ) {
+      const racketFee = Math.max(5, Math.round(revenue * 0.04));
+      if (revenue > racketFee + 10) {
+        revenue -= racketFee;
+        const nv2 = ensureNoirV2State(state);
+        nv2.racketVault[curDistState.owner] = (nv2.racketVault[curDistState.owner] || 0) + racketFee;
+        const ownerLabel = curDistState.owner === 'baek' ? '백도' : '흑도';
+        racketNote = ` · ${ownerLabel} 보호비 -${racketFee.toLocaleString()}냥`;
+      }
+    }
 
     if (Math.random() < finalRisk) {
       if ((user.season.gear.forged_pass || 0) > 0) {
@@ -1283,7 +1329,7 @@ export function performMarketTrade(state, user, { action, commodityId, qty, cutW
 
     return {
       ok: true,
-      message: `${item.name} ${amount}개 매도 완료 (${revenue.toLocaleString()}냥 · ${profitTxt} · 명성 +${fameGain})${saltNote}${customsNote}`,
+      message: `${item.name} ${amount}개 매도 완료 (${revenue.toLocaleString()}냥 · ${profitTxt} · 명성 +${fameGain})${saltNote}${racketNote}${customsNote}`,
     };
   }
 
@@ -1769,7 +1815,20 @@ export function advanceRound(state, reason = '일일 정산') {
   state.season.round = (state.season.round || 1) + 1;
   state.market = rollMarketPrices(state.market, scenario, nextDay);
   settleBlindAuction(state, { addNews, pushDm, addSystemChat });
-  expirePawnLoans(state);
+  const expiredLoans = expirePawnLoans(state);
+  for (const loan of expiredLoans) {
+    const debtor = state.users[loan.userId];
+    if (debtor && !debtor.banned) {
+      addAutoBounty(
+        state,
+        debtor,
+        Math.max(300, Math.round((loan.principal || 300) * 0.5)),
+        `유명골목 전당포 사채 연체 (${loan.itemName} 유찰)`,
+        '유명골목 전당포',
+        { addNews, addSystemChat, pushDm, detainUserOneHour }
+      );
+    }
+  }
 
   // 세관 경보 구역 갱신 + 구역 보유 배당금 계산
   let baekTax = 0;
@@ -1979,7 +2038,10 @@ export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.en
     weather,
     detainees,
     patients,
-    noir: buildPublicNoirSnapshot(state),
+    noir: {
+      ...buildPublicNoirSnapshot(state),
+      ...buildPublicNoirV2Snapshot(state),
+    },
     roster,
     config: {
       inviteOnly: Boolean(state.config.inviteOnly),
@@ -2054,6 +2116,8 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
       myBid: state.noir?.auction?.bids?.[user.id]?.amount || 0,
       myPawnLoans: (state.noir?.pawnLoans || []).filter((l) => l.userId === user.id),
       incomingOaths: (state.noir?.oathRequests || []).filter((r) => r.toId === user.id),
+      incomingExtortions: (state.noir?.extortions || []).filter((e) => e.toId === user.id && e.expiresAt > Date.now()),
+      completedContractIds: (state.noir?.contracts || []).filter((c) => c.completedBy?.includes(user.id)).map((c) => c.id),
       duelLoadout: user.season.duelLoadout || { tactic: 'rush', slots: ['strike', 'sig', 'guard'] },
       inventory: user.season.inventory,
       avgCosts: user.season.avgCosts || {},
@@ -2276,12 +2340,25 @@ export function handleNoirOp(state, user, op, payload) {
     case 'turf.declare': return declareTurfWar(state, user, payload, helpers);
     case 'purge.start': return startPurgeTrial(state, user, payload, helpers);
     case 'purge.vote': return votePurgeTrial(state, user, payload, helpers);
+    case 'extort.send': return sendExtortion(state, user, payload, helpers);
+    case 'extort.respond': return respondExtortion(state, user, payload, helpers);
+    case 'racket.collect': return collectRacketVault(state, user, helpers);
+    case 'jail.breakout': return attemptJailBreakout(state, user, helpers);
+    case 'jail.ambush': return ambushConvoyRescue(state, user, payload, helpers);
+    case 'jail.visit': return visitDetainee(state, user, payload, helpers);
+    case 'contract.execute': return executeUnderworldContract(state, user, payload, helpers);
+    case 'market.manipulate': return manipulateMarket(state, user, payload, helpers);
+    case 'roulette.start': return startSaltRoulette(state, user, payload, helpers);
+    case 'roulette.pull': return pullSaltRoulette(state, user, helpers);
     default: return { ok: false, error: '알 수 없는 조직 작전입니다.' };
   }
 }
 
 export function tickExpiredNoirEvents(state) {
-  return settleExpiredNoirEvents(state, { addNews, addSystemChat, pushDm, detainUserOneHour });
+  const helpers = { addNews, addSystemChat, pushDm, detainUserOneHour };
+  const c1 = settleExpiredNoirEvents(state, helpers);
+  const c2 = settleExpiredNoirV2(state, helpers);
+  return Boolean(c1 || c2);
 }
 
 /** 운영자(GM) 5탭 통합 관제 액션 */

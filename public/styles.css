@@ -1054,3 +1054,90 @@ dialog::backdrop { background: rgba(7, 12, 18, 0.72); backdrop-filter: blur(2px)
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ==================== 느와르 패치 2탄: 컷인 · 통금 · 독배 룰렛 · 협박장 ==================== */
+body.is-curfew::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  box-shadow: inset 0 0 70px rgba(180, 35, 24, 0.22);
+}
+
+.noir-cutin {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 680px);
+  padding: 10px 18px;
+  background: linear-gradient(90deg, rgba(16, 18, 26, 0.96), rgba(38, 12, 16, 0.96));
+  border: 1px solid rgba(220, 68, 55, 0.7);
+  border-left: 4px solid var(--amber);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  color: #f6efe2;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  animation: noirCutinSlide 0.28s ease-out;
+  pointer-events: none;
+}
+.noir-cutin-tag {
+  background: var(--seal);
+  color: #fff;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+@keyframes noirCutinSlide {
+  from { opacity: 0; transform: translate(-50%, -14px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.extort-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--seal);
+  background: color-mix(in srgb, var(--seal) 14%, var(--surface));
+}
+
+.roulette-cups {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+.roulette-cup {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.roulette-cup.is-safe {
+  border-color: var(--jade);
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.roulette-cup.is-next {
+  border-color: var(--seal);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--seal) 30%, transparent);
+}

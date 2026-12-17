@@ -53,6 +53,7 @@
 
       <div class="top-actions">
         <span class="presence-chip" id="presencePill" title="현재 접속자">접속 0</span>
+        <button type="button" id="soundToggleBtn" class="tool-btn" title="느와르 효과음 켜기/끄기">🔊</button>
         <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
         <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
         <button type="button" id="bagBtn" class="btn-ghost-sm hidden" title="내 소지품·밀수 가방">🎒 가방</button>
@@ -74,6 +75,7 @@
       <span class="flap-item"><small>세관 검문</small><strong id="tkCustoms">한빙부두</strong></span>
       <span class="flap-item"><small>항구 판세</small><strong id="tkFaction">백도 5 : 흑도 3</strong></span>
       <span class="flap-item"><small>항만 기상</small><strong id="tkWeather">비 · 그칠 기미 없음</strong></span>
+      <span class="flap-item hidden" id="tkCurfew"><small>심야 통금</small><strong style="color:var(--seal)">🌙 의뢰 +20%</strong></span>
       <span class="flap-item hidden" id="tkApWrap"><small>행동력(5분+1)</small><strong id="tkAp">12/12</strong></span>
       <span class="flap-item flap-clock"><small>항만 시각</small><strong id="headerClock">--:--</strong></span>
     </div>
@@ -83,6 +85,12 @@
   <div id="killFeedBar" class="killfeed-bar hidden" role="status" aria-live="polite">
     <span class="killfeed-tag">흑야 속보</span>
     <span id="killFeedText" class="killfeed-text"></span>
+  </div>
+
+  <!-- 느와르 시네마틱 컷인 알림 배너 -->
+  <div id="noirCutin" class="noir-cutin hidden" role="status" aria-live="polite">
+    <span class="noir-cutin-tag" id="noirCutinTag">NOIR ALERT</span>
+    <span class="noir-cutin-text" id="noirCutinText"></span>
   </div>
 
   <!-- 긴급 전보 배너 -->

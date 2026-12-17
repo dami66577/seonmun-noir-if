@@ -547,3 +547,119 @@ test('선문야사 시즌 1 실시간 API 무가입 연동 로그인 및 전용 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('느와르 패치 2탄 통합 테스트 (협박장·보호비금고·탈옥/습격/면회·밀실의뢰·시세조작·독배룰렛)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seonmun-noir-v2-'));
+  const srv = createNoirServer({
+    env: {
+      DATA_DIR: tmpDir,
+      ADMIN_KEY: 'test-admin',
+      INVITE_ONLY: '0',
+      S1_ONLY: '0',
+      AUTO_ROUND_MINUTES: '0',
+      MARKET_TICK_SECONDS: '0',
+    },
+  });
+  const addr = await srv.listen(0, '127.0.0.1');
+
+  try {
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+    const c1 = await connectClient(wsUrl);
+    const c2 = await connectClient(wsUrl);
+
+    const r1 = await c1.call('auth.register', { username: 'noir_boss', displayName: '백도대부', password: 'password123', sectId: 'hwayang' });
+    const r2 = await c2.call('auth.register', { username: 'noir_whale', displayName: '낙하큰손', password: 'password123', sectId: 'jaryeon' });
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, true);
+
+    // 1. 주식판 큰손 협박장 발송 & 거절(폭로 + 주의도 +25% + 혈채 복수권)
+    srv.state.users[r2.userId].season.silver = 3000;
+    const extRes = await c1.call('extort.send', { targetUserId: r2.userId, reason: '소금 섞은 장부 사본 확보' });
+    assert.equal(extRes.ok, true);
+    assert.ok(extRes.extortion.amount >= 200);
+
+    const heatBefore = srv.state.users[r2.userId].season.heat || 0;
+    const refRes = await c2.call('extort.respond', { extortionId: extRes.extortion.id, accept: false });
+    assert.equal(refRes.ok, true);
+    assert.equal(srv.state.users[r2.userId].season.heat, Math.min(100, heatBefore + 25));
+    assert.ok(srv.state.users[r2.userId].season.bloodDebts[r1.userId]);
+
+    // 2. 점령 구역 보호비(자릿세) 자동 징수 & 보스 수금
+    const bossClaim = await c1.call('boss.claim');
+    assert.equal(bossClaim.ok, true);
+    srv.state.districts.hanbing.owner = 'baek';
+    srv.state.users[r2.userId].season.currentDistrictId = 'hanbing';
+    srv.state.users[r2.userId].season.inventory.black_tea = 25;
+    srv.state.users[r2.userId].season.customsImmunityUntil = Date.now() + 60 * 60 * 1000;
+    const sellRival = await c2.call('market.trade', { action: 'sell', commodityId: 'black_tea', qty: 25 });
+    assert.equal(sellRival.ok, true);
+    assert.ok(srv.state.noir.racketVault.baek >= 100);
+
+    const collectRes = await c1.call('racket.collect');
+    assert.equal(collectRes.ok, true);
+    assert.equal(srv.state.noir.racketVault.baek, 0);
+
+    // 3. 유치장 면회·사식(-5분) & 탈옥 & 호송차 습격
+    const detainEnd = Date.now() + 60 * 60 * 1000;
+    srv.state.users[r2.userId].season.detainedUntil = detainEnd;
+    srv.state.users[r2.userId].season.bailAmount = 500;
+    srv.state.users[r1.userId].season.silver = 1000;
+    const visitRes = await c1.call('jail.visit', { targetUserId: r2.userId, note: '두부 먹어라' });
+    assert.equal(visitRes.ok, true);
+    assert.ok(srv.state.users[r2.userId].season.detainedUntil < detainEnd);
+
+    const breakRes = await c2.call('jail.breakout');
+    assert.equal(breakRes.ok, true);
+
+    // 호송차 습격 테스트 (재수감 후)
+    srv.state.users[r2.userId].season.detainedUntil = Date.now() + 60 * 60 * 1000;
+    srv.state.users[r1.userId].season.ap = 12;
+    const ambushRes = await c1.call('jail.ambush', { targetUserId: r2.userId });
+    assert.equal(ambushRes.ok, true);
+    srv.state.users[r1.userId].season.hospitalUntil = 0;
+    srv.state.users[r2.userId].season.detainedUntil = 0;
+
+    // 4. 암흑가 밀실 의뢰 게시판 수행
+    const latestSnap1 = [...c1.inbox].reverse().find((m) => m.type === 'state')?.state || c1.initPacket.state;
+    assert.ok(latestSnap1.noir.contracts.length >= 1);
+    const jobId = latestSnap1.noir.contracts[0].id;
+    srv.state.users[r1.userId].season.ap = 12;
+    const jobRes = await c1.call('contract.execute', { contractId: jobId });
+    assert.equal(jobRes.ok, true);
+
+    // 5. 작전세력 시세조작 (펌핑)
+    srv.state.users[r1.userId].season.silver = 1500;
+    srv.state.users[r1.userId].season.ap = 12;
+    const priceBefore = srv.state.market.prices.white_sugar;
+    const manipRes = await c1.call('market.manipulate', { commodityId: 'white_sugar', direction: 'pump' });
+    assert.equal(manipRes.ok, true);
+    assert.ok(srv.state.market.prices.white_sugar >= priceBefore);
+
+    // 6. 독배(소금물 밀크티) 러시안 룰렛 (poisonIndex 비공개 검증)
+    srv.state.users[r1.userId].season.silver = 2000;
+    srv.state.users[r2.userId].season.silver = 2000;
+    const rltStart = await c1.call('roulette.start', { ante: 200 });
+    assert.equal(rltStart.ok, true);
+    await new Promise((r) => setTimeout(r, 25));
+    const rltSnap = [...c2.inbox].reverse().find((m) => m.type === 'state')?.state;
+    assert.ok(rltSnap?.noir?.roulette);
+    assert.equal(rltSnap.noir.roulette.poisonIndex, undefined);
+
+    let exploded = false;
+    for (let i = 0; i < 6 && !exploded; i++) {
+      const actor = i % 2 === 0 ? c2 : c1;
+      const pull = await actor.call('roulette.pull');
+      assert.equal(pull.ok, true);
+      if (pull.poisoned) exploded = true;
+    }
+    assert.equal(exploded, true);
+    assert.equal(srv.state.noir.roulette, null);
+
+    c1.ws.close();
+    c2.ws.close();
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

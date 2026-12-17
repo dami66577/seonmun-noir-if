@@ -708,7 +708,9 @@ export function redeemPawnLoan(state, user, { loanId }) {
 export function expirePawnLoans(state) {
   const n = ensureNoirState(state);
   const curRound = state.season.round || 1;
+  const expired = n.pawnLoans.filter((l) => l.dueRound < curRound);
   n.pawnLoans = n.pawnLoans.filter((l) => l.dueRound >= curRound);
+  return expired;
 }
 
 /* ==================== ⑦ 본편 계승 1:1 3합 비무 강탈전 ==================== */

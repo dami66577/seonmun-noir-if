@@ -16,11 +16,14 @@ import {
   renderPayphoneHtml,
   bindPayphoneEvents,
 } from './noirTabs.js';
+import { noirSfx, unlockAudio, isMuted, setMuted } from './noirSound.js';
 
 const STORAGE_TOKEN_KEY = 'seonmun_noir_token';
 const STORAGE_GM_KEY = 'seonmun_noir_gm_key';
 const STORAGE_WORK_KEY = 'seonmun_noir_work_mode';
 const STORAGE_GUIDE_SEEN_KEY = 'seonmun_noir_guide_seen_v1';
+let lastSeenKillFeedId = null;
+let noirCutinTimer = null;
 
 let ws = null;
 let reconnectAttempt = 0;
@@ -385,6 +388,21 @@ function initThemeAndWorkMode() {
     meta.content = target;
     toast(target === 'dark' ? '심야 항만 다크 모드로 전환했습니다.' : '활판 신문지 라이트 모드로 전환했습니다.');
   });
+
+  const soundBtn = $('#soundToggleBtn');
+  if (soundBtn) {
+    soundBtn.textContent = isMuted() ? '🔇' : '🔊';
+    soundBtn.addEventListener('click', () => {
+      unlockAudio();
+      const next = !isMuted();
+      setMuted(next);
+      soundBtn.textContent = next ? '🔇' : '🔊';
+      if (!next) noirSfx.typewriter();
+      toast(next ? '느와르 효과음을 음소거했습니다.' : '느와르 효과음을 켰습니다.');
+    });
+  }
+  window.addEventListener('pointerdown', unlockAudio, { once: true });
+  window.addEventListener('keydown', unlockAudio, { once: true });
 
   window.addEventListener('storage', (e) => {
     if (e.key === 'color-scheme') {
@@ -1053,12 +1071,43 @@ function renderHeaderAndTicker() {
     banner.classList.add('hidden');
   }
 
+  const curfewOn = Boolean(state.noir?.curfewActive);
+  document.body.classList.toggle('is-curfew', curfewOn);
+  const tkCurfew = $('#tkCurfew');
+  if (tkCurfew) tkCurfew.classList.toggle('hidden', !curfewOn);
+
   const kfBar = $('#killFeedBar');
   const latestKf = state.noir?.killFeed?.[0];
   if (kfBar) {
     if (latestKf) {
       $('#killFeedText').textContent = latestKf.text;
       kfBar.classList.remove('hidden');
+      if (lastSeenKillFeedId && lastSeenKillFeedId !== latestKf.id) {
+        const cutin = $('#noirCutin');
+        if (cutin) {
+          const tagMap = {
+            turf: '🔥 심야 항쟁',
+            purge: '⚖️ 숙청 재판',
+            jailbreak: '🚨 탈옥·습격',
+            extort: '✉️ 협박장',
+            market: '📊 작전세력',
+            roulette: '🍵 독배 룰렛',
+            contract: '🕶️ 암흑가 의뢰',
+            racket: '💰 보호비',
+            bounty: '🎯 현상수배',
+          };
+          $('#noirCutinTag').textContent = tagMap[latestKf.kind] || '흑야 속보';
+          $('#noirCutinText').textContent = latestKf.text;
+          cutin.classList.remove('hidden');
+          clearTimeout(noirCutinTimer);
+          noirCutinTimer = setTimeout(() => cutin.classList.add('hidden'), 3600);
+        }
+        if (latestKf.kind === 'jailbreak' || latestKf.kind === 'turf') noirSfx.siren();
+        else if (latestKf.kind === 'roulette') noirSfx.gunshot();
+        else if (latestKf.kind === 'racket' || latestKf.kind === 'contract') noirSfx.coin();
+        else noirSfx.typewriter();
+      }
+      lastSeenKillFeedId = latestKf.id;
     } else {
       kfBar.classList.add('hidden');
     }
@@ -1255,11 +1304,29 @@ function renderJailBannerHtml() {
         </div>
         <div class="trade-controls">
           <button type="button" id="payMyBailBtn" class="btn-amber-sm">보석금 ${bail.toLocaleString()}냥 즉시 석방</button>
+          <button type="button" id="attemptBreakoutBtn" class="btn-danger-sm">🚨 감방 탈옥 시도 (2AP·150냥)</button>
           <button type="button" id="shareMugshotBtn" class="btn-ghost-sm">📸 머그샷 카드</button>
           <button type="button" id="askRescueBtn" class="btn-ghost-sm">무전으로 구출 요청</button>
         </div>
       </div>
     `;
+  }
+  const incomingExts = (me.incomingExtortions || []).filter((e) => e.expiresAt > now);
+  if (incomingExts.length) {
+    for (const ext of incomingExts) {
+      html += `
+        <div class="extort-banner" role="alert">
+          <div>
+            <strong>✉️ [협박장 도착] ${esc(ext.fromName)} (${esc(ext.fromSect)}) — 입막음 ${ext.amount.toLocaleString()}냥 요구!</strong>
+            <p class="muted-line" style="margin:2px 0 0">"${esc(ext.reason)}" · 남은 응답 시간 ${fmtMMSS(ext.expiresAt - now)} (거절 시 흑야판 폭로 + 주의도 +25% + 혈채 복수권)</p>
+          </div>
+          <div class="trade-controls">
+            <button type="button" class="btn-amber-sm" data-extort-pay="${ext.id}">💼 입막음 ${ext.amount.toLocaleString()}냥 상납</button>
+            <button type="button" class="btn-danger-sm" data-extort-refuse="${ext.id}">🔥 거절 · 맞불</button>
+          </div>
+        </div>
+      `;
+    }
   }
   if (me.hospitalUntil && me.hospitalUntil > now) {
     const leftStr = fmtMMSS(me.hospitalUntil - now);
@@ -1361,6 +1428,28 @@ function bindJailBannerEvents() {
   tabViewport.querySelector('#payMyBailBtn')?.addEventListener('click', async () => {
     const res = await callRpc('bail.pay');
     toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#attemptBreakoutBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('jail.breakout');
+    if (res.ok) {
+      if (res.escaped) noirSfx.siren();
+      else noirSfx.jail();
+    }
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelectorAll('[data-extort-pay]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('extort.respond', { extortionId: btn.dataset.extortPay, accept: true });
+      if (res.ok) noirSfx.coin();
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  tabViewport.querySelectorAll('[data-extort-refuse]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('extort.respond', { extortionId: btn.dataset.extortRefuse, accept: false });
+      if (res.ok) noirSfx.typewriter();
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
   });
   tabViewport.querySelector('#shareMugshotBtn')?.addEventListener('click', () => openShareCard({ mode: 'mugshot' }));
   tabViewport.querySelector('#askRescueBtn')?.addEventListener('click', () => switchTab('chat'));
@@ -1551,13 +1640,17 @@ function updateHarborPanels() {
         <article class="dispatch-card" style="border-left-color:var(--seal)">
           <div class="dispatch-head">
             <strong>🚔 세관 유치장 수감자 (${detainees.length}명)</strong>
-            <span>보석 대납 구출 가능</span>
+            <span>보석 · 호송차 습격 · 사식 면회</span>
           </div>
           ${detainees.map((dt) => `
-            <div class="pipe-row">
+            <div class="pipe-row" style="flex-wrap:wrap;gap:6px">
               <span><strong>${esc(dt.displayName)}</strong> (${esc(dt.sectName)}) · ${fmtMMSS(dt.detainedUntil - Date.now())} 남음</span>
               ${me && me.id !== dt.userId
-                ? `<button type="button" class="btn-amber-sm" data-rescue-id="${dt.userId}">보석 ${dt.bailAmount}냥 구출</button>`
+                ? `<div class="trade-controls">
+                     <button type="button" class="btn-amber-sm" data-rescue-id="${dt.userId}">보석 ${dt.bailAmount}냥</button>
+                     <button type="button" class="btn-danger-sm" data-ambush-id="${dt.userId}" title="3AP · 120냥 · 성공 시 탈환+180냥 / 실패 시 15분 입원">💥 호송차 습격</button>
+                     <button type="button" class="btn-ghost-sm" data-visit-id="${dt.userId}" data-visit-name="${esc(dt.displayName)}" title="80냥 사식 전달 · 형기 5분 단축">🪟 면회·사식</button>
+                   </div>`
                 : `<small class="customs-flag">보석금 ${dt.bailAmount}냥</small>`}
             </div>
           `).join('')}
@@ -1609,6 +1702,23 @@ function updateHarborPanels() {
     sideEl.querySelectorAll('[data-rescue-id]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const res = await callRpc('bail.rescue', { targetUserId: btn.dataset.rescueId });
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+    sideEl.querySelectorAll('[data-ambush-id]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('세관 호송차를 습격해 무력 탈환하시겠습니까? (3AP · 120냥 · 실패 시 15분 입원)')) return;
+        const res = await callRpc('jail.ambush', { targetUserId: btn.dataset.ambushId });
+        if (res.ok) noirSfx.gunshot();
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+    sideEl.querySelectorAll('[data-visit-id]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const note = prompt(`${btn.dataset.visitName || '수감자'}님께 유리창 너머로 전할 사식 쪽지 (80냥 · 형기 5분 단축):`, '버텨라. 곧 밖에서 빼내줄 테니.');
+        if (note === null) return;
+        const res = await callRpc('jail.visit', { targetUserId: btn.dataset.visitId, note });
+        if (res.ok) noirSfx.typewriter();
         toast(res.ok ? res.message : res.error, !res.ok);
       });
     });
@@ -1826,6 +1936,25 @@ function renderMarketTab() {
         ${rumors.length ? `<div class="rumor-box"><strong>🗣️ 부두 찌라시 (70% 진짜 · 30% 거짓)</strong><br>${esc(rumors[0].text)}</div>` : ''}
         ${intelHtml}
         <div class="commodity-list">${commRows}</div>
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+          <h3>📊 작전세력 시세조작 (350냥 · 2AP)</h3>
+          <p class="muted-line" style="margin-bottom:8px">큰손 자금과 가짜 찌라시를 투입해 원하는 품목 시세를 즉시 ±18~28% 요동치게 만듭니다! (주의도 +18 · 흑야판 속보)</p>
+          <form id="marketManipForm" class="chat-form">
+            <select name="commodityId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
+              ${catalog.commodities.map((c) => `<option value="${c.id}">${esc(c.name)} (현재 ${(m.prices[c.id] || c.basePrice).toLocaleString()}냥)</option>`).join('')}
+            </select>
+            <button type="submit" name="dir" value="pump" class="btn-amber-sm" ${!me ? 'disabled' : ''}>📈 펌핑 폭등</button>
+            <button type="submit" name="dir" value="dump" class="btn-danger-sm" ${!me ? 'disabled' : ''}>📉 투매 폭락</button>
+          </form>
+        </div>
+        <div class="intel-callout" style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <span>
+            <strong>🕶️ 주식판 밖 뒷골목이 뜨겁습니다!</strong>
+            밀실 의뢰 <strong>${(state.noir?.contracts || []).length}건</strong>${state.noir?.curfewActive ? ' (🌙 심야 통금 +20%!)' : ''} ·
+            ${state.noir?.roulette ? `🍵 독배 룰렛 판돈 <strong>${state.noir.roulette.pot.toLocaleString()}냥</strong> 진행 중!` : '협박장·독배 룰렛·보호비 금고 가동 중'}
+          </span>
+          <button type="button" class="btn-amber-sm" data-goto-tab="syndicate">조직·암투 본부 ↗</button>
+        </div>
       </div>
 
       <div class="panel">
@@ -1882,6 +2011,15 @@ function renderMarketTab() {
 
   bindJailBannerEvents();
   bindPawnshopEvents(tabViewport, { callRpc, toast });
+  tabViewport.querySelector('#marketManipForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const commodityId = new FormData(form).get('commodityId');
+    const direction = e.submitter?.value === 'dump' ? 'dump' : 'pump';
+    const res = await callRpc('market.manipulate', { commodityId, direction });
+    if (res.ok) noirSfx.typewriter();
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
 
   // studio-vault seonmun_ui_kit lineChart 마운트
   const chartEl = tabViewport.querySelector('#stockChartMount');

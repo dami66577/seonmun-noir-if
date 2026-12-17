@@ -775,7 +775,17 @@ export function createNoirServer(options = {}) {
         type === 'clinic.heal' ||
         type === 'turf.declare' ||
         type === 'purge.start' ||
-        type === 'purge.vote'
+        type === 'purge.vote' ||
+        type === 'extort.send' ||
+        type === 'extort.respond' ||
+        type === 'racket.collect' ||
+        type === 'jail.breakout' ||
+        type === 'jail.ambush' ||
+        type === 'jail.visit' ||
+        type === 'contract.execute' ||
+        type === 'market.manipulate' ||
+        type === 'roulette.start' ||
+        type === 'roulette.pull'
       ) {
         const res = handleNoirOp(state, user, type, payload);
         if (!res.ok) return reply(res);
@@ -786,6 +796,7 @@ export function createNoirServer(options = {}) {
           else sendStateToOne(ws);
         } else {
           broadcastState();
+          if (type === 'market.manipulate') broadcastMarketTick();
         }
         return reply(res);
       }
