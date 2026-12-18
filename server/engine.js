@@ -114,6 +114,10 @@ function normalizeUsernameKey(raw) {
   return cleanText(raw, 40).normalize('NFC').toLowerCase();
 }
 
+export function getKstDateKey(ts = Date.now()) {
+  return new Date(ts + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 function createInitialDistricts() {
   const out = {};
   for (const d of DISTRICTS) {
@@ -321,6 +325,7 @@ export function createInitialState(env = process.env) {
       heukPoints: 0,
       neutralTrades: 0,
       round: 1,
+      lastRolloverKstDate: getKstDateKey(now),
     },
     districts: createInitialDistricts(),
     market: createWarmedMarket(scenario, 1),
@@ -405,6 +410,9 @@ export function ensureStateIntegrity(state, env = process.env) {
     state.config.s1AuthUrl = normalizeS1Url(env.S1_AUTH_URL);
   }
   if (!state.season) state.season = createInitialState(env).season;
+  if (!state.season.lastRolloverKstDate) {
+    state.season.lastRolloverKstDate = getKstDateKey(Date.now());
+  }
   if (!state.districts) state.districts = createInitialDistricts();
   if (!state.market || !Array.isArray(state.market.history) || state.market.history.length < 3) {
     state.market = createWarmedMarket(getCurrentScenario(state), state.season.day || 1);
@@ -1802,17 +1810,18 @@ export function cancelMarketOrder(state, user, { orderId }) {
   return { ok: true, message: '주문을 취소하고 예치 물품/은화를 돌려받았습니다.' };
 }
 
-export function advanceRound(state, reason = '일일 정산') {
+export function advanceRound(state, reason = '일일 정산', now = Date.now()) {
   const scenario = getCurrentScenario(state);
   const nextDay = (state.season.day || 1) + 1;
 
   // 14일 초과 시 2주 시즌 자동 결산 및 차기 시즌 오픈!
   if (nextDay > state.season.totalDays) {
-    return startNextSeason(state, '14일 시즌 자동 결산');
+    return startNextSeason(state, '14일 시즌 자동 결산', now);
   }
 
   state.season.day = nextDay;
   state.season.round = (state.season.round || 1) + 1;
+  state.season.lastRolloverKstDate = getKstDateKey(now);
   state.market = rollMarketPrices(state.market, scenario, nextDay);
   settleBlindAuction(state, { addNews, pushDm, addSystemChat });
   const expiredLoans = expirePawnLoans(state);
@@ -1876,7 +1885,23 @@ export function advanceRound(state, reason = '일일 정산') {
   return { ok: true, seasonReset: false, day: nextDay };
 }
 
-export function startNextSeason(state, reason = '시즌 결산') {
+/** 한국시간(KST) 00:00 자정 기준 하루 1회 자동 일차 정산 (재배포·재시작 시 밀림/중복 방지) */
+export function checkKstMidnightRollover(state, now = Date.now()) {
+  if (!state?.season) return { rolled: false };
+  const today = getKstDateKey(now);
+  if (!state.season.lastRolloverKstDate) {
+    state.season.lastRolloverKstDate = today;
+    return { rolled: false };
+  }
+  if (today > state.season.lastRolloverKstDate) {
+    const res = advanceRound(state, '매일 자정(00:00 KST) 자동 일차 정산', now);
+    state.season.lastRolloverKstDate = today;
+    return { rolled: true, ...res };
+  }
+  return { rolled: false };
+}
+
+export function startNextSeason(state, reason = '시즌 결산', now = Date.now()) {
   const prevSeason = state.season.number || 1;
   const prevScenario = getCurrentScenario(state);
 
@@ -1927,7 +1952,7 @@ export function startNextSeason(state, reason = '시즌 결산') {
     mvpFame: mvp?.season.fame || 0,
     tycoonName: tycoon ? `${tycoon.displayName} (${SECT_MAP[tycoon.season.sectId]?.name || ''})` : '없음',
     tycoonProfit: tycoon?.season.seasonProfit || 0,
-    endedAt: Date.now(),
+    endedAt: now,
     reason,
   };
   state.hallOfFame.unshift(hofEntry);
@@ -1936,7 +1961,6 @@ export function startNextSeason(state, reason = '시즌 결산') {
   // 차기 2주 시즌 초기화 (계정·명예의 전당·훈장·시즌1 동문 인장은 100% 영구 계승!)
   const nextSeasonNum = prevSeason + 1;
   const nextScenario = SEASON_SCENARIOS[(nextSeasonNum - 1) % SEASON_SCENARIOS.length];
-  const now = Date.now();
   state.season = {
     number: nextSeasonNum,
     day: 1,
@@ -1948,6 +1972,7 @@ export function startNextSeason(state, reason = '시즌 결산') {
     heukPoints: 0,
     neutralTrades: 0,
     round: 1,
+    lastRolloverKstDate: getKstDateKey(now),
   };
   state.districts = createInitialDistricts();
   state.market = createWarmedMarket(nextScenario, 1);

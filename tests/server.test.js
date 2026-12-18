@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createNoirServer } from '../server/index.js';
+import { createInitialState, checkKstMidnightRollover, getKstDateKey } from '../server/engine.js';
 import { signSsoToken } from '../server/auth.js';
 import { createWebSocketClient } from '../vendor/ws/wsServer.js';
 
@@ -662,4 +663,35 @@ test('느와르 패치 2탄 통합 테스트 (협박장·보호비금고·탈옥
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('한국시간(KST) 00:00 자정 고정 일차 정산 테스트 (중복/재배포 밀림 방지)', () => {
+  const st = createInitialState({});
+  // 2026-12-18 23:59:30 KST = 2026-12-18T14:59:30Z
+  const beforeMidnight = Date.parse('2026-12-18T14:59:30Z');
+  // 2026-12-19 00:00:05 KST = 2026-12-18T15:00:05Z
+  const afterMidnight = Date.parse('2026-12-18T15:00:05Z');
+
+  assert.equal(getKstDateKey(beforeMidnight), '2026-12-18');
+  assert.equal(getKstDateKey(afterMidnight), '2026-12-19');
+
+  st.season.day = 3;
+  st.season.lastRolloverKstDate = '2026-12-18';
+
+  // 자정 30초 전에는 정산되지 않아야 함
+  const r1 = checkKstMidnightRollover(st, beforeMidnight);
+  assert.equal(r1.rolled, false);
+  assert.equal(st.season.day, 3);
+
+  // 한국시간 00:00 넘으면 정확히 1회 일차 정산 (3일차 -> 4일차)
+  const r2 = checkKstMidnightRollover(st, afterMidnight);
+  assert.equal(r2.rolled, true);
+  assert.equal(st.season.day, 4);
+  assert.equal(st.season.lastRolloverKstDate, '2026-12-19');
+
+  // 같은 날 재시작/재체크 시 중복 정산되지 않아야 함
+  const r3 = checkKstMidnightRollover(st, afterMidnight + 60 * 60 * 1000);
+  assert.equal(r3.rolled, false);
+  assert.equal(st.season.day, 4);
+});
+
 

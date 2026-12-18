@@ -110,7 +110,7 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
             저장 횟수: ${st.saveCount ?? 0}회 (최근 ${fmtTime(st.lastSavedAt)})
           </p>
           <p class="muted-line">
-            현재 <strong>제${ss.number}시즌 ${ss.day}/${ss.totalDays}일차</strong> ·
+            현재 <strong>제${ss.number}시즌 ${ss.day}/${ss.totalDays}일차</strong> (매일 <strong>00:00 KST</strong> 자동 정산) ·
             가입 계정 <strong>${(gmData.users || []).length}명</strong> ·
             코드배포제 <strong>${gmData.config?.inviteOnly ? 'ON' : 'OFF'}</strong>
           </p>

@@ -58,6 +58,7 @@ import {
   fulfillMarketOrder,
   cancelMarketOrder,
   advanceRound,
+  checkKstMidnightRollover,
   buildPublicSnapshotBase,
   buildPersonalSnapshot,
   buildShareCardData,
@@ -1004,15 +1005,30 @@ export function createNoirServer(options = {}) {
     });
   });
 
-  // 장기 운영 자동 라운드 스케줄러 (AUTO_ROUND_MINUTES 설정 시 동작)
-  const autoMin = Number(env.AUTO_ROUND_MINUTES || 0);
+  // 장기 운영 자동 라운드 스케줄러: 기본값 매일 한국시간(KST) 00:00 자정 고정 정산 (재배포해도 안 밀림!)
+  // - AUTO_ROUND_MINUTES=0: 자동 정산 비활성
+  // - 1~1439: 이벤트/테스트용 커스텀 분 단위 정산
+  // - 미설정 또는 1440 이상: 매일 00:00 KST 자정 정산 (30초 간격 체크)
+  const rawAutoMin = env.AUTO_ROUND_MINUTES;
+  const autoMin = rawAutoMin === undefined || rawAutoMin === '' ? 1440 : Number(rawAutoMin);
   let autoTimer = null;
-  if (Number.isFinite(autoMin) && autoMin >= 1) {
+  if (Number.isFinite(autoMin) && autoMin >= 1 && autoMin < 1440) {
     autoTimer = setInterval(() => {
       advanceRound(state, '자동 스케줄 일차 정산');
       storage.saveNow(state);
       broadcastState();
     }, autoMin * 60 * 1000);
+    autoTimer.unref?.();
+  } else if (Number.isFinite(autoMin) && autoMin >= 1440 && env.KST_MIDNIGHT_ROLLOVER !== '0') {
+    const runMidnightCheck = () => {
+      const res = checkKstMidnightRollover(state, Date.now());
+      if (res.rolled) {
+        storage.saveNow(state);
+        broadcastState();
+      }
+    };
+    runMidnightCheck();
+    autoTimer = setInterval(runMidnightCheck, 30 * 1000);
     autoTimer.unref?.();
   }
 
