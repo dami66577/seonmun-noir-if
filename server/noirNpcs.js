@@ -396,9 +396,10 @@ export function triggerSectMobAmbush(state, user, sectId, districtId, helpers, o
     };
   }
 
-  // 생존했지만 피투성이 경고!
-  const mobMsg = `🥊 [조직 다굴 습격!] ${wanted.sectName} ${attackers.length}명(${leadNames}), 현상수배범 ${user.displayName} 포위 구타! (-${dmg} HP · 남은 체력 ${s.hp}/${s.maxHp})`;
+  // 생존했지만 피투성이 경고! (부두 무전 사건 로그에도 추격·다굴 속보 송출)
+  const mobMsg = `🥊 [추격·다굴!] ${wanted.sectName} 조직원 ${attackers.length}명(${leadNames}), 현상수배범 ${user.displayName}을(를) ${distLabel} 골목까지 추격해 포위 구타! (-${dmg} HP · 남은 체력 ${s.hp}/${s.maxHp})`;
   pushKillFeed(state, { kind: 'blood', text: mobMsg });
+  helpers?.addSystemChat?.(state, 'all', mobMsg, s.sectId);
   return {
     triggered: true,
     died: false,

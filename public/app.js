@@ -38,7 +38,8 @@ let catalog = null;
 let state = null;
 let activeTab = 'harbor';
 let selectedDistrictId = 'hanbing';
-let chatChannel = 'all'; // all | side | rp | dm
+let chatChannel = 'sys'; // sys (사건·추격 무전) | rp | dm
+let radioFilter = 'all'; // all | chase | crime | rumor
 let rpSubChannel = 'rp_all'; // rp_all | rp_dist | rp_side | rp_sect
 let pendingRender = false;
 let logoTapCount = 0;
@@ -1224,10 +1225,12 @@ function filterMessagesFor(baseChannel, rpSub) {
   const mySectId = me?.sectId || '';
   const myDistId = me?.currentDistrictId || 'hwahu_bakery';
   return (state?.chat || []).filter((m) => {
-    // 광장 실시간 채팅에는 유저 대화만 표시 (입장·시스템 알림은 '알림' 탭으로 완전 분리)
-    if (baseChannel === 'all') return m.channel === 'all' && m.userId !== 'system';
-    if (baseChannel === 'sys') return m.channel === 'sys' || (m.channel === 'all' && m.userId === 'system');
-    if (baseChannel === 'side') return m.channel === mySide;
+    const isIncident = m.userId === 'system' || m.userId === 'anonymous_payphone' || m.channel === 'sys';
+    // 실시간 채팅(광장/진영)에는 순수 유저 대화만 표시
+    if (baseChannel === 'all') return m.channel === 'all' && !isIncident;
+    if (baseChannel === 'side') return m.channel === mySide && !isIncident;
+    // 부두 무전(사건·추격 로그)에는 시스템 사건·추격·다굴·사망·환생·검문·찌라시만 표시
+    if (baseChannel === 'sys') return isIncident;
     if (baseChannel === 'rp') {
       if (rpSub === 'rp_all') return m.channel === 'rp_all' || m.channel === 'rp';
       if (rpSub === 'rp_dist') return m.channel === `rp_dist:${myDistId}`;
@@ -2491,13 +2494,35 @@ function renderNewsTab() {
 }
 
 /* ---- 탭 4: 부두 무전 · RP 4대 극장(부두전체/현재부두/진영/단체) · 1:1 밀담 ---- */
+function filterIncidentRadio(list, filterKind) {
+  if (filterKind === 'all') return list;
+  return list.filter((m) => {
+    const t = String(m.text || '');
+    if (filterKind === 'chase') {
+      return /추격|다굴|처단|비명횡사|복수|환생|비무|습격|강탈|역관광|항쟁|암살/.test(t);
+    }
+    if (filterKind === 'crime') {
+      return /검문|유치장|탈옥|보석|현상금|협박|밀정|자백|숙청|세관|압수|소금|충원/.test(t);
+    }
+    if (filterKind === 'rumor') {
+      return m.userId === 'anonymous_payphone' || /찌라시|공중전화|속보|경매|시세|리부트|개장|정산|호외/.test(t);
+    }
+    return true;
+  });
+}
+
 function renderChatTab() {
   const me = state.me;
+  if (chatChannel !== 'sys' && chatChannel !== 'rp' && chatChannel !== 'dm') {
+    chatChannel = 'sys';
+  }
+  const isSys = chatChannel === 'sys';
   const isDm = chatChannel === 'dm';
   const isRp = chatChannel === 'rp';
   const curDist = getDistrict(me?.currentDistrictId || 'hwahu_bakery');
   const mySect = me ? getSect(me.sectId) : null;
-  const filtered = isDm ? [] : filterMessagesFor(chatChannel, rpSubChannel);
+  const rawFiltered = isDm ? [] : filterMessagesFor(chatChannel, rpSubChannel);
+  const filtered = isSys ? filterIncidentRadio(rawFiltered, radioFilter) : rawFiltered;
 
   const rpLabelMap = {
     rp_all: '부두전체 RP (항구 공용)',
@@ -2518,6 +2543,29 @@ function renderChatTab() {
           <div>${esc(d.text)}</div>
         </div>
       `).join('') || '<p class="muted-line">주고받은 1:1 밀담이 없습니다.</p>';
+    } else if (isSys) {
+      // 사건·추격 무전은 최신 사건이 맨 위에 오도록 역순 또는 최신순 표시 (하단 자동 스크롤 유지)
+      box.innerHTML = filtered.map((m) => {
+        const t = String(m.text || '');
+        const badge = /비명횡사|사망|복수|환생/.test(t)
+          ? '🔥 사망·환생'
+          : /추격|다굴|역관광|강탈|처단|비무|습격/.test(t)
+            ? '🥊 추격·다굴'
+            : /검문|유치장|탈옥|현상금|밀정|협박|숙청/.test(t)
+              ? '🚨 검문·수배'
+              : m.userId === 'anonymous_payphone'
+                ? '📞 공중전화'
+                : '📻 항만 무전';
+        return `
+          <div class="chat-msg is-system">
+            <div class="chat-meta">
+              <span><strong>${badge}</strong> · ${esc(m.name)}</span>
+              <span>${fmtHHMM(m.createdAt)}</span>
+            </div>
+            <div>${formatChatHtml(m.text, false)}</div>
+          </div>
+        `;
+      }).join('') || '<p class="muted-line">아직 수신된 항구 사건 무전이 없습니다. NPC 처단·조직 다굴·불시검문·탈옥·현상금 사건이 발생하면 이곳에 실시간으로 올라옵니다!</p>';
     } else {
       box.innerHTML = filtered.map((m) => {
         const sect = getSect(m.sectId);
@@ -2537,7 +2585,7 @@ function renderChatTab() {
             <div>${formatChatHtml(m.text, m.isDice)}</div>
           </div>
         `;
-      }).join('') || `<p class="muted-line">[${isRp ? esc(rpLabelMap[rpSubChannel]) : '채널'}] 아직 대화가 없습니다. *지문* 서식이나 /주사위 판정도 사용해 보세요!</p>`;
+      }).join('') || `<p class="muted-line">[${esc(rpLabelMap[rpSubChannel])}] 아직 RP 장면이 없습니다. *지문* 서식이나 /주사위 판정을 사용해 보세요!</p>`;
 
       box.querySelectorAll('[data-chat-edit]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -2572,31 +2620,42 @@ function renderChatTab() {
   };
 
   // 이미 같은 채널 화면이 열려 있으면 입력창(작성 중인 글·포커스)을 절대 건드리지 않고 메시지 목록만 부분 갱신!
-  const viewKey = `${chatChannel}:${rpSubChannel}:${Boolean(me)}:${curDist?.id || ''}`;
+  const viewKey = `${chatChannel}:${radioFilter}:${rpSubChannel}:${Boolean(me)}:${curDist?.id || ''}`;
   const existingPanel = tabViewport.querySelector('#chatTabPanel');
   const existingBox = tabViewport.querySelector('#chatScrollBox');
   if (existingPanel && existingBox && existingPanel.dataset.viewKey === viewKey) {
     renderMessagesInto(existingBox);
     const dmBtn = existingPanel.querySelector('[data-ch="dm"]');
-    if (dmBtn) dmBtn.textContent = `1:1 밀담 (${(state.dms || []).length})`;
+    if (dmBtn) dmBtn.textContent = `✉️ 1:1 밀담 (${(state.dms || []).length})`;
     return;
   }
 
   tabViewport.innerHTML = `
     <div class="panel" id="chatTabPanel" data-view-key="${esc(viewKey)}">
       <div class="section-head">
-        <h2>부두 무전실 · RP 극장 · 1:1 밀담</h2>
+        <h2>📻 부두 사건 무전 · RP 극장 · 1:1 밀담</h2>
         <div class="trade-controls">
           <div class="segmented" style="margin:0">
-            <button type="button" class="seg-btn${chatChannel === 'all' ? ' is-active' : ''}" data-ch="all">부두 광장</button>
-            <button type="button" class="seg-btn${chatChannel === 'side' ? ' is-active' : ''}" data-ch="side">진영 무전</button>
-            <button type="button" class="seg-btn${chatChannel === 'rp' ? ' is-active' : ''}" data-ch="rp">🎭 RP 극장</button>
-            <button type="button" class="seg-btn${chatChannel === 'sys' ? ' is-active' : ''}" data-ch="sys">📢 입항·알림</button>
-            <button type="button" class="seg-btn${chatChannel === 'dm' ? ' is-active' : ''}" data-ch="dm">1:1 밀담 (${(state.dms || []).length})</button>
+            <button type="button" class="seg-btn${isSys ? ' is-active' : ''}" data-ch="sys">🚨 사건·추격 무전</button>
+            <button type="button" class="seg-btn${isRp ? ' is-active' : ''}" data-ch="rp">🎭 RP 극장</button>
+            <button type="button" class="seg-btn${isDm ? ' is-active' : ''}" data-ch="dm">✉️ 1:1 밀담 (${(state.dms || []).length})</button>
           </div>
+          <button type="button" id="openLiveChatFromRadioBtn" class="btn-amber-sm">💬 유저 실시간 채팅</button>
           <button type="button" id="chatTicketBtn" class="btn-ghost-sm">📮 건의·신고함</button>
         </div>
       </div>
+
+      ${isSys ? `
+        <p class="muted-line" style="margin:0 0 8px">
+          누가 누구한테 쫓기고, 조직 다굴을 맞고, 사망·환생했는지 <strong>항구 실시간 사건 무전</strong>만 모아 수신합니다. 유저끼리 대화는 <strong>[💬 유저 실시간 채팅]</strong>을 이용해 주세요!
+        </p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <button type="button" class="rp-sub-btn${radioFilter === 'all' ? ' is-active' : ''}" data-radio-filter="all">📻 전체 사건</button>
+          <button type="button" class="rp-sub-btn${radioFilter === 'chase' ? ' is-active' : ''}" data-radio-filter="chase">🥊 추격·다굴·사망·복수</button>
+          <button type="button" class="rp-sub-btn${radioFilter === 'crime' ? ' is-active' : ''}" data-radio-filter="crime">🚨 검문·탈옥·현상금</button>
+          <button type="button" class="rp-sub-btn${radioFilter === 'rumor' ? ' is-active' : ''}" data-radio-filter="rumor">📞 공중전화·속보</button>
+        </div>
+      ` : ''}
 
       ${isRp ? `
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
@@ -2615,9 +2674,9 @@ function renderChatTab() {
           <textarea id="dmTextInput" rows="1" maxlength="320" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none" placeholder="당사자에게만 전달되는 1:1 비밀 밀담 입력 (Enter 발송)"></textarea>
           <button type="button" id="dmSendBtn" class="btn-amber-sm" ${!me ? 'disabled' : ''}>밀담 발송</button>
         </div>
-      ` : chatChannel === 'sys' ? '' : `
-        <div id="chatSendForm" class="chat-form" role="group" aria-label="부두 무전 입력">
-          <textarea id="chatTextInput" rows="1" maxlength="240" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원… (Enter 전송)` : '무전 내용 입력 (/주사위 가능 · Enter 전송)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}></textarea>
+      ` : isSys ? '' : `
+        <div id="chatSendForm" class="chat-form" role="group" aria-label="RP 극장 입력">
+          <textarea id="chatTextInput" rows="1" maxlength="240" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none" placeholder="${me ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원… (Enter 전송)` : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}></textarea>
           <button type="button" id="chatDiceBtn" class="btn-ghost-sm" title="1~100 서버 주사위 굴리기" ${!me ? 'disabled' : ''}>🎲 주사위</button>
           <button type="button" id="chatSendBtn" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
         </div>
@@ -2631,6 +2690,11 @@ function renderChatTab() {
     box.scrollTop = box.scrollHeight;
   }
 
+  tabViewport.querySelector('#openLiveChatFromRadioBtn')?.addEventListener('click', () => {
+    const drawer = $('#liveChatDrawer');
+    if (drawer?.classList.contains('hidden')) $('#liveChatFab')?.click();
+  });
+
   tabViewport.querySelector('#chatTicketBtn')?.addEventListener('click', () => {
     if (!ticketDialog.open) ticketDialog.showModal();
   });
@@ -2639,6 +2703,13 @@ function renderChatTab() {
     btn.addEventListener('click', () => {
       chatChannel = btn.dataset.ch;
       if (chatChannel === 'dm' && state?.me?.unreadDms > 0) callRpc('dm.markRead');
+      renderChatTab();
+    });
+  });
+
+  tabViewport.querySelectorAll('[data-radio-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      radioFilter = btn.dataset.radioFilter;
       renderChatTab();
     });
   });
