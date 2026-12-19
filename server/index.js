@@ -195,13 +195,20 @@ export function createNoirServer(options = {}) {
     } catch { /* ignore broken pipe */ }
   }
 
+  let presenceTimer = null;
   function broadcastPresence() {
-    const packet = JSON.stringify({ type: 'presence', online: clients.size });
-    for (const ws of clients.keys()) {
-      if (ws.readyState === 1) {
-        try { ws.send(packet); } catch { /* ignore */ }
+    if (clients.size === 0 || presenceTimer) return;
+    presenceTimer = setTimeout(() => {
+      presenceTimer = null;
+      if (clients.size === 0) return;
+      const packet = JSON.stringify({ type: 'presence', online: clients.size });
+      for (const ws of clients.keys()) {
+        if (ws.readyState === 1) {
+          try { ws.send(packet); } catch { /* ignore */ }
+        }
       }
-    }
+    }, 1200);
+    presenceTimer.unref?.();
   }
 
   function sendStateToOne(ws) {
@@ -213,9 +220,12 @@ export function createNoirServer(options = {}) {
     sendJson(ws, { type: 'state', state: snap });
   }
 
-  function broadcastState() {
+  // 폭주 방어 Coalescing 브로드캐스트: 평소엔 0ms 즉시 송출, 250ms 내 연타 폭주 시 1회로 병합해 Egress 90%+ 절감!
+  let lastBroadcastAt = 0;
+  let broadcastTimer = null;
+  function flushBroadcastState() {
+    lastBroadcastAt = Date.now();
     if (clients.size === 0) return;
-    // CPU/Egress 절감: 공용 스냅샷 베이스 1회만 계산하여 N명 공유!
     const publicBase = buildPublicSnapshotBase(state, clients.size, env);
     const storageStatus = storage.getStatus();
     for (const [ws, meta] of clients.entries()) {
@@ -223,6 +233,26 @@ export function createNoirServer(options = {}) {
       const user = meta.userId ? state.users[meta.userId] : null;
       const snap = buildPersonalSnapshot(state, publicBase, user, meta.isGm, meta.isGm ? storageStatus : null);
       sendJson(ws, { type: 'state', state: snap });
+    }
+  }
+
+  function broadcastState(forceNow = false) {
+    if (clients.size === 0) return;
+    const elapsed = Date.now() - lastBroadcastAt;
+    if (forceNow || clients.size <= 5 || elapsed >= 250) {
+      if (broadcastTimer) {
+        clearTimeout(broadcastTimer);
+        broadcastTimer = null;
+      }
+      flushBroadcastState();
+      return;
+    }
+    if (!broadcastTimer) {
+      broadcastTimer = setTimeout(() => {
+        broadcastTimer = null;
+        flushBroadcastState();
+      }, 250 - elapsed);
+      broadcastTimer.unref?.();
     }
   }
 
@@ -394,8 +424,8 @@ export function createNoirServer(options = {}) {
         }
         const user = state.users[userId];
         user.avatarVersion = (user.avatarVersion || 0) + 1;
-        storage.saveNow(state);
-        broadcastState();
+        storage.scheduleSave(2000);
+        sendStateToUserIds([user.id]);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: true, avatarUrl: `/api/avatar/${user.id}?v=${user.avatarVersion}` }));
       } catch (err) {
@@ -405,7 +435,7 @@ export function createNoirServer(options = {}) {
       return;
     }
 
-    // 정적 파일 서빙 (메모리 캐시 gzip + ETag 304)
+    // 정적 파일 서빙 (메모리 캐시 gzip + ETag 304 + 픽셀아트 /assets/ 장기 캐시로 Egress 폭탄 차단)
     if (req.method === 'GET' || req.method === 'HEAD') {
       const target = pathname === '/' ? '/index.html' : pathname;
       const asset = staticCache.get(target);
@@ -414,9 +444,12 @@ export function createNoirServer(options = {}) {
         res.end('Not found');
         return;
       }
+      const isPixelAsset = target.startsWith('/assets/');
       const cacheControl = asset.isVendor
         ? 'public, max-age=31536000, immutable'
-        : 'public, max-age=60, must-revalidate';
+        : isPixelAsset
+          ? 'public, max-age=604800, stale-while-revalidate=86400'
+          : 'public, max-age=60, must-revalidate';
       if (req.headers['if-none-match'] === asset.etag) {
         res.writeHead(304, { ETag: asset.etag, 'Cache-Control': cacheControl });
         res.end();
@@ -442,14 +475,14 @@ export function createNoirServer(options = {}) {
     res.end('Method not allowed');
   });
 
-  // 무의존성 WebSocket 서버 마운트 (maxPayload: 262144)
+  // 무의존성 WebSocket 서버 마운트 (maxPayload: 262144 · 기본 동접 상한 3000)
   const wss = createWebSocketServer({
     server: httpServer,
     path: '/ws',
     maxPayload: 262144,
     heartbeatMs: 25_000,
     timeoutMs: 75_000,
-    maxConnections: 1000,
+    maxConnections: Math.max(200, Number(env.MAX_WS_CONNECTIONS || 3000)),
   });
 
   wss.on('connection', (ws, req) => {
@@ -503,7 +536,7 @@ export function createNoirServer(options = {}) {
         return;
       }
 
-      // 2. 회원가입 (즉시 디스크 저장 · IP 로그인/가입 레이트리밋 적용)
+      // 2. 회원가입 (비동기 디바운스 저장 + 본인만 스냅샷 전송 → 대규모 가입 폭주 시 서버 멈춤/Egress 폭탄 차단!)
       if (type === 'auth.register') {
         if (!loginLimiter.allow(`ip:${meta.ip}`)) {
           return reply({ ok: false, error: '요청이 너무 잦습니다. 1분 후 다시 시도해 주세요.' });
@@ -511,8 +544,8 @@ export function createNoirServer(options = {}) {
         const res = registerAccount(state, payload, env);
         if (!res.ok) return reply(res);
         meta.userId = res.user.id;
-        storage.saveNow(state);
-        broadcastState();
+        storage.scheduleSave(2000);
+        sendStateToOne(ws);
         return reply({ ok: true, token: res.token, userId: res.user.id });
       }
 
@@ -525,9 +558,8 @@ export function createNoirServer(options = {}) {
         const res = await loginAccountAsync(state, payload, env);
         if (!res.ok) return reply(res);
         meta.userId = res.user.id;
-        storage.scheduleSave(1500);
-        if (res.provisionedFromS1) broadcastState();
-        else sendStateToOne(ws);
+        storage.scheduleSave(2000);
+        sendStateToOne(ws);
         return reply({ ok: true, token: res.token, userId: res.user.id, provisionedFromS1: Boolean(res.provisionedFromS1) });
       }
 
@@ -539,8 +571,8 @@ export function createNoirServer(options = {}) {
         const res = loginViaSsoPayload(state, verified);
         if (!res.ok) return reply(res);
         meta.userId = res.user.id;
-        storage.saveNow(state);
-        broadcastState();
+        storage.scheduleSave(2000);
+        sendStateToOne(ws);
         return reply({ ok: true, token: res.token, userId: res.user.id });
       }
 
@@ -583,7 +615,7 @@ export function createNoirServer(options = {}) {
         const user = meta.userId ? state.users[meta.userId] : null;
         const res = submitTicket(state, user, payload);
         if (!res.ok) return reply(res);
-        storage.saveNow(state);
+        storage.scheduleSave(2000);
         notifyGmsOnly(); // 접속 중인 GM에게만 미처리 뱃지 즉시 푸시 (일반 유저 트래픽 0)
         return reply(res);
       }
@@ -740,7 +772,7 @@ export function createNoirServer(options = {}) {
       if (type === 'bail.pay') {
         const res = payBail(state, user);
         if (!res.ok) return reply(res);
-        storage.saveNow(state);
+        storage.scheduleSave(2000);
         broadcastState();
         return reply(res);
       }
@@ -748,7 +780,7 @@ export function createNoirServer(options = {}) {
       if (type === 'bail.rescue') {
         const res = rescueDetainee(state, user, payload);
         if (!res.ok) return reply(res);
-        storage.saveNow(state);
+        storage.scheduleSave(2000);
         broadcastState();
         return reply(res);
       }
@@ -816,26 +848,26 @@ export function createNoirServer(options = {}) {
         const res = handleNoirOp(state, user, type, payload);
         if (!res.ok) return reply(res);
         storage.scheduleSave();
-        if (
+        const isSoloOnly =
           type === 'spy.enlist' ||
-          type === 'auction.bid' ||
           type === 'pawn.pledge' ||
           type === 'pawn.redeem' ||
           type === 'duel.loadout' ||
           type === 'npc.clinic_rest' ||
+          type === 'npc.recruit_spy' ||
+          (type === 'npc.interrogate' && !res.wasSpy) ||
+          (type === 'breach.pick' && !res.solved) ||
           type === 'customs.next' ||
           type === 'customs.judge' ||
           type === 'radio.tune' ||
-          type === 'bar.serve' ||
           type === 'breach.start' ||
           type === 'front.buy' ||
           type === 'front.launder' ||
           type === 'dilemma.play' ||
           type === 'short.open' ||
-          type === 'short.close'
-        ) {
-          if (type === 'auction.bid' || type === 'bar.serve') broadcastState();
-          else sendStateToOne(ws);
+          type === 'short.close';
+        if (isSoloOnly) {
+          sendStateToOne(ws);
         } else {
           broadcastState();
           if (type === 'market.manipulate') broadcastMarketTick();
@@ -1113,6 +1145,8 @@ export function createNoirServer(options = {}) {
   function close() {
     if (autoTimer) clearInterval(autoTimer);
     if (marketTimer) clearInterval(marketTimer);
+    if (presenceTimer) clearTimeout(presenceTimer);
+    if (broadcastTimer) clearTimeout(broadcastTimer);
     storage.saveNow(state);
     wss.close();
     return new Promise((resolve) => httpServer.close(() => resolve()));

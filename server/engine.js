@@ -2161,37 +2161,88 @@ export function startNextSeason(state, reason = '시즌 결산', now = Date.now(
   return { ok: true, seasonReset: true, season: nextSeasonNum, hofEntry };
 }
 
-/**
- * 공용 스냅샷 베이스 1회 계산 (N명 브로드캐스트 시 CPU/메모리 절감)
- */
-export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.env) {
-  const scenario = getCurrentScenario(state);
-  const phase = getSeasonPhase(state.season.day || 1);
+/** 10만 유저 환경에서 매 요청 O(N log N) 정렬을 제거하는 2.5초 WeakMap 스캔 캐시 */
+const userScanCache = new WeakMap();
 
-  const usersArr = Object.values(state.users).filter((u) => !u.banned);
-  const leaderboard = [...usersArr]
-    .sort((a, b) => (b.season.fame || 0) - (a.season.fame || 0))
-    .slice(0, 20)
-    .map(userPublicSummary);
+function computeUserAggregates(state, now) {
+  const usersObj = state.users || {};
+  const cached = userScanCache.get(state);
+  if (cached && cached.ttlMs > 0 && now - cached.at < cached.ttlMs) {
+    return cached.data;
+  }
+  const userIds = Object.keys(usersObj);
+  const totalCount = userIds.length;
+  // 500명 초과 대규모 서버에서만 2.5초 캐시 적용 (소규모·테스트는 즉시 반영)
+  const ttlMs = totalCount > 500 ? 2500 : 0;
 
-  const baekDistricts = Object.values(state.districts).filter((d) => !DISTRICT_MAP[d.id]?.isSanctuary && d.owner === 'baek').length;
-  const heukDistricts = Object.values(state.districts).filter((d) => !DISTRICT_MAP[d.id]?.isSanctuary && d.owner === 'heuk').length;
-  const weather = NIGHT_WEATHERS[((state.season.number || 1) + (state.season.day || 1) + (state.market.round || 1)) % NIGHT_WEATHERS.length];
+  // O(N) 1패스 스캔으로 Top-20 리더보드, 수감자(최대 30), 입원자(최대 30), 최근 활동 명부(최대 36) 동시 추출!
+  const top20 = []; // [{ fame, user }] 오름차순 유지 (최소값 top20[0])
+  const recentRoster = []; // [{ ts, user }] 최근 접속 36명
+  const detainees = [];
+  const patients = [];
+  let activePlayers = 0;
 
-  const now = Date.now();
-  const detainees = usersArr
-    .filter((u) => (u.season?.detainedUntil || 0) > now)
-    .map((u) => ({
-      userId: u.id,
-      displayName: u.displayName,
-      sectId: u.season.sectId,
-      sectName: SECT_MAP[u.season.sectId]?.name || '',
-      detainedUntil: u.season.detainedUntil,
-      bailAmount: u.season.bailAmount || calcBailAmount(u),
-      reason: u.season.detainReason || '불시검문 적발',
-    }));
+  for (let i = 0; i < totalCount; i += 1) {
+    const u = usersObj[userIds[i]];
+    if (!u || u.banned) continue;
+    activePlayers += 1;
 
-  const roster = usersArr.slice(0, 100).map((u) => ({
+    const fame = u.season?.fame || 0;
+    if (top20.length < 20) {
+      top20.push({ fame, u });
+      if (top20.length === 20) top20.sort((a, b) => a.fame - b.fame);
+    } else if (fame > top20[0].fame) {
+      top20[0] = { fame, u };
+      // 20개 삽입 정렬 (O(20) = 상수 시간!)
+      let k = 0;
+      while (k < 19 && top20[k].fame > top20[k + 1].fame) {
+        const tmp = top20[k]; top20[k] = top20[k + 1]; top20[k + 1] = tmp;
+        k += 1;
+      }
+    }
+
+    const lastTs = u.lastLoginAt || u.createdAt || 0;
+    if (recentRoster.length < 36) {
+      recentRoster.push({ ts: lastTs, u });
+      if (recentRoster.length === 36) recentRoster.sort((a, b) => a.ts - b.ts);
+    } else if (lastTs > recentRoster[0].ts) {
+      recentRoster[0] = { ts: lastTs, u };
+      let k = 0;
+      while (k < 35 && recentRoster[k].ts > recentRoster[k + 1].ts) {
+        const tmp = recentRoster[k]; recentRoster[k] = recentRoster[k + 1]; recentRoster[k + 1] = tmp;
+        k += 1;
+      }
+    }
+
+    if (detainees.length < 30 && (u.season?.detainedUntil || 0) > now) {
+      detainees.push({
+        userId: u.id,
+        displayName: u.displayName,
+        sectId: u.season.sectId,
+        sectName: SECT_MAP[u.season.sectId]?.name || '',
+        detainedUntil: u.season.detainedUntil,
+        bailAmount: u.season.bailAmount || calcBailAmount(u),
+        reason: u.season.detainReason || '불시검문 적발',
+      });
+    }
+
+    if (patients.length < 30 && (u.season?.hospitalUntil || 0) > now) {
+      patients.push({
+        userId: u.id,
+        displayName: u.displayName,
+        sectId: u.season.sectId,
+        sectName: SECT_MAP[u.season.sectId]?.name || '',
+        hospitalUntil: u.season.hospitalUntil,
+        reason: u.season.hospitalReason || '비무 부상 입원',
+      });
+    }
+  }
+
+  top20.sort((a, b) => b.fame - a.fame);
+  const leaderboard = top20.map((x) => userPublicSummary(x.u));
+
+  recentRoster.sort((a, b) => b.ts - a.ts);
+  const roster = recentRoster.map(({ u }) => ({
     id: u.id,
     username: u.username,
     displayName: u.displayName,
@@ -2202,16 +2253,23 @@ export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.en
     betrayerMark: Boolean(u.season.betrayerMark),
   }));
 
-  const patients = usersArr
-    .filter((u) => (u.season?.hospitalUntil || 0) > now)
-    .map((u) => ({
-      userId: u.id,
-      displayName: u.displayName,
-      sectId: u.season.sectId,
-      sectName: SECT_MAP[u.season.sectId]?.name || '',
-      hospitalUntil: u.season.hospitalUntil,
-      reason: u.season.hospitalReason || '비무 부상 입원',
-    }));
+  const data = { leaderboard, detainees, patients, roster, totalPlayers: activePlayers };
+  if (ttlMs > 0) userScanCache.set(state, { at: now, ttlMs, totalCount, data });
+  return data;
+}
+
+/**
+ * 공용 스냅샷 베이스 1회 계산 (N명 브로드캐스트 시 CPU/메모리 절감)
+ */
+export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.env) {
+  const scenario = getCurrentScenario(state);
+  const phase = getSeasonPhase(state.season.day || 1);
+  const now = Date.now();
+  const { leaderboard, detainees, patients, roster, totalPlayers } = computeUserAggregates(state, now);
+
+  const baekDistricts = Object.values(state.districts).filter((d) => !DISTRICT_MAP[d.id]?.isSanctuary && d.owner === 'baek').length;
+  const heukDistricts = Object.values(state.districts).filter((d) => !DISTRICT_MAP[d.id]?.isSanctuary && d.owner === 'heuk').length;
+  const weather = NIGHT_WEATHERS[((state.season.number || 1) + (state.season.day || 1) + (state.market.round || 1)) % NIGHT_WEATHERS.length];
 
   return {
     online: onlineCount,
@@ -2240,7 +2298,7 @@ export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.en
       phase,
       baekDistricts,
       heukDistricts,
-      totalPlayers: usersArr.length,
+      totalPlayers,
     },
     districts: state.districts,
     market: {

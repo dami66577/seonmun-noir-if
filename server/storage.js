@@ -28,7 +28,9 @@ export function createStorage(rootDir, env = process.env) {
 
   let saveTimer = null;
   let dirty = false;
+  let writing = false;
   let lastSavedAt = 0;
+  let lastSizeBytes = 0;
   let saveCount = 0;
   let getStateFn = null;
 
@@ -39,6 +41,7 @@ export function createStorage(rootDir, env = process.env) {
     try {
       if (!fs.existsSync(statePath)) return null;
       const raw = fs.readFileSync(statePath, 'utf8');
+      lastSizeBytes = Buffer.byteLength(raw, 'utf8');
       return JSON.parse(raw);
     } catch (err) {
       console.error('[storage] 상태 로드 실패, 초기화합니다:', err.message);
@@ -55,6 +58,7 @@ export function createStorage(rootDir, env = process.env) {
       fs.renameSync(tmpPath, statePath);
       dirty = false;
       lastSavedAt = Date.now();
+      lastSizeBytes = Buffer.byteLength(json, 'utf8');
       saveCount += 1;
       return true;
     } catch (err) {
@@ -63,17 +67,46 @@ export function createStorage(rootDir, env = process.env) {
     }
   }
 
+  async function writeStateAsync(state) {
+    if (writing) return;
+    writing = true;
+    dirty = false;
+    try {
+      await fs.promises.mkdir(info.dir, { recursive: true });
+      const tmpPath = `${statePath}.tmp.${process.pid}.async`;
+      const json = JSON.stringify(state);
+      await fs.promises.writeFile(tmpPath, json, 'utf8');
+      await fs.promises.rename(tmpPath, statePath);
+      lastSavedAt = Date.now();
+      lastSizeBytes = Buffer.byteLength(json, 'utf8');
+      saveCount += 1;
+    } catch (err) {
+      dirty = true;
+      console.error('[storage] 비동기 상태 저장 오류:', err.message);
+    } finally {
+      writing = false;
+      if (dirty && !saveTimer && getStateFn) {
+        scheduleSave();
+      }
+    }
+  }
+
   function bindStateGetter(fn) {
     getStateFn = fn;
   }
 
-  function scheduleSave(delayMs = 3000) {
+  function scheduleSave(delayMs) {
     dirty = true;
     if (saveTimer) return;
+    // 유저 규모가 커질수록 디스크 쓰기 빈도를 자동 완화해 Railway 디스크 I/O·CPU 절감
+    const userCount = getStateFn ? Object.keys(getStateFn()?.users || {}).length : 0;
+    const effectiveDelay = typeof delayMs === 'number'
+      ? Math.max(delayMs, userCount > 5000 ? 12_000 : delayMs)
+      : (userCount > 20_000 ? 25_000 : userCount > 5000 ? 12_000 : 4000);
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      if (dirty && getStateFn) writeStateAtomic(getStateFn());
-    }, delayMs);
+      if (dirty && getStateFn) void writeStateAsync(getStateFn());
+    }, effectiveDelay);
     saveTimer.unref?.();
   }
 
@@ -145,10 +178,15 @@ export function createStorage(rootDir, env = process.env) {
   }
 
   function getStatus() {
-    let sizeBytes = 0;
-    try {
-      if (fs.existsSync(statePath)) sizeBytes = fs.statSync(statePath).size;
-    } catch { /* ignore */ }
+    let sizeBytes = lastSizeBytes;
+    if (!sizeBytes) {
+      try {
+        if (fs.existsSync(statePath)) {
+          sizeBytes = fs.statSync(statePath).size;
+          lastSizeBytes = sizeBytes;
+        }
+      } catch { /* ignore */ }
+    }
     return {
       dataDir: info.dir,
       source: info.source,

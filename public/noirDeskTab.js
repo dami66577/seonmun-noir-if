@@ -19,8 +19,17 @@ let selectedBarIngs = new Set(['liquor', 'sugar_syrup']);
 export function renderNoirDeskTab(container, { state, catalog, callRpc, toast }) {
   const me = state.me;
   const noir = state.noir || {};
-  const npcs = noir.npcs || [];
   const districts = catalog.districts || [];
+  const sectNameById = Object.fromEntries((catalog.sects || []).map((s) => [s.id, s.name]));
+  const distNameById = Object.fromEntries(districts.map((d) => [d.id, d.shortName || d.name]));
+  const npcs = (noir.npcs || []).map((x) => ({
+    ...x,
+    status: x.status || 'active',
+    composure: x.composure ?? 100,
+    bounty: x.bounty || 0,
+    sectName: x.sectName || sectNameById[x.sectId] || x.sectId,
+    districtName: x.districtName || distNameById[x.districtId] || x.districtId,
+  }));
   const myDistId = me?.currentDistrictId || 'hwahu_bakery';
   const now = Date.now();
 

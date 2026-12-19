@@ -826,29 +826,25 @@ export function recruitNpcSpy(state, user, { npcId }, helpers) {
   };
 }
 
-/** 공개 스냅샷용 NPC 목록 (isSpy 정체는 절대 비공개!) */
+/** 공개 스냅샷용 초경량 NPC 목록 (isSpy 정체 비공개 · 카탈로그 복원 가능 필드 및 기본값 생략으로 Egress 60%+ 절감!) */
 export function buildPublicNpcSnapshot(state) {
   const npcs = ensureNpcs(state);
-  return npcs.map((npc) => ({
-    id: npc.id,
-    name: npc.name,
-    role: npc.role,
-    sectId: npc.sectId,
-    sectName: npc.sectName,
-    side: npc.side,
-    districtId: npc.districtId,
-    districtName: npc.districtName,
-    power: npc.power,
-    silver: npc.silver,
-    cargoId: npc.cargoId,
-    cargoQty: npc.cargoQty,
-    bounty: npc.bounty,
-    composure: npc.composure,
-    spyExposed: Boolean(npc.spyExposed),
-    recruited: Boolean(npc.recruitedBy),
-    status: npc.status,
-    statusUntil: npc.statusUntil || 0,
-    lastActionBy: npc.lastActionBy || '',
-    playerKills: npc.playerKills || 0,
-  }));
+  return npcs.map((npc) => {
+    const o = {
+      id: npc.id,
+      name: npc.name,
+      role: npc.role,
+      sectId: npc.sectId,
+      districtId: npc.districtId,
+      power: npc.power,
+      silver: npc.silver,
+    };
+    if (npc.bounty > 0) o.bounty = npc.bounty;
+    if ((npc.composure ?? 100) < 100) o.composure = npc.composure;
+    if (npc.status && npc.status !== 'active') o.status = npc.status;
+    if (npc.spyExposed) o.spyExposed = true;
+    if (npc.recruitedBy) o.recruited = true;
+    if (npc.playerKills > 0) o.playerKills = npc.playerKills;
+    return o;
+  });
 }

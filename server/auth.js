@@ -81,25 +81,34 @@ export function safeEqualSecret(input, expected) {
   return crypto.timingSafeEqual(a, b);
 }
 
+let lastSessionSweepAt = 0;
+const SESSION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
 export function issueSessionToken(state, userId) {
   const token = crypto.randomBytes(24).toString('hex');
   const now = Date.now();
   if (!state.sessions) state.sessions = {};
   state.sessions[token] = { userId, createdAt: now, lastSeenAt: now };
 
-  // 1인당 세션 상한 정리 + 만료 토큰 정리 (메모리/디스크 절감)
-  const mine = [];
-  for (const [tk, meta] of Object.entries(state.sessions)) {
-    if (!meta || now - (meta.lastSeenAt || meta.createdAt || 0) > TOKEN_TTL_MS) {
-      delete state.sessions[tk];
-      continue;
+  // 1인당 세션 상한 O(1) 정리 (10만 세션 전체 순회 방지!)
+  const user = state.users?.[userId];
+  if (user) {
+    if (!Array.isArray(user._sessionTokens)) user._sessionTokens = [];
+    user._sessionTokens = user._sessionTokens.filter((tk) => state.sessions[tk]);
+    user._sessionTokens.push(token);
+    while (user._sessionTokens.length > MAX_TOKENS_PER_USER) {
+      const oldest = user._sessionTokens.shift();
+      if (oldest) delete state.sessions[oldest];
     }
-    if (meta.userId === userId) mine.push([tk, meta.createdAt || 0]);
   }
-  if (mine.length > MAX_TOKENS_PER_USER) {
-    mine.sort((a, b) => a[1] - b[1]);
-    for (let i = 0; i < mine.length - MAX_TOKENS_PER_USER; i += 1) {
-      delete state.sessions[mine[i][0]];
+
+  // 전체 만료 세션 청소는 최대 5분에 1회만 수행
+  if (now - lastSessionSweepAt >= SESSION_SWEEP_INTERVAL_MS) {
+    lastSessionSweepAt = now;
+    for (const [tk, meta] of Object.entries(state.sessions)) {
+      if (!meta || now - (meta.lastSeenAt || meta.createdAt || 0) > TOKEN_TTL_MS) {
+        delete state.sessions[tk];
+      }
     }
   }
   return token;
@@ -119,6 +128,12 @@ export function resolveSessionToken(state, token) {
 
 export function revokeUserSessions(state, userId) {
   if (!state.sessions) return;
+  const user = state.users?.[userId];
+  if (Array.isArray(user?._sessionTokens) && user._sessionTokens.length) {
+    for (const tk of user._sessionTokens) delete state.sessions[tk];
+    user._sessionTokens = [];
+    return;
+  }
   for (const [tk, meta] of Object.entries(state.sessions)) {
     if (meta?.userId === userId) delete state.sessions[tk];
   }
@@ -163,7 +178,9 @@ export function validateAndConsumeInvite(state, rawCode, username) {
 
 export function createRateLimiter({ windowMs = 10_000, maxEvents = 40 } = {}) {
   const buckets = new Map();
+  let lastPruneAt = 0;
   function pruneExpired(now) {
+    lastPruneAt = now;
     for (const [k, list] of buckets.entries()) {
       while (list.length && now - list[0] > windowMs) list.shift();
       if (!list.length) buckets.delete(k);
@@ -172,9 +189,13 @@ export function createRateLimiter({ windowMs = 10_000, maxEvents = 40 } = {}) {
   return {
     allow(key) {
       const now = Date.now();
-      if (buckets.size > 1500) pruneExpired(now);
+      if (buckets.size > 1500 && now - lastPruneAt >= windowMs) pruneExpired(now);
       let list = buckets.get(key);
       if (!list) {
+        if (buckets.size >= 20_000) {
+          const oldestKey = buckets.keys().next().value;
+          if (oldestKey !== undefined) buckets.delete(oldestKey);
+        }
         list = [];
         buckets.set(key, list);
       }
