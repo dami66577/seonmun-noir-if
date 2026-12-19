@@ -453,6 +453,11 @@ export function createNoirServer(options = {}) {
   });
 
   wss.on('connection', (ws, req) => {
+    if (env.MAINTENANCE_MODE === '1') {
+      sendJson(ws, { type: 'error', error: '🚧 현재 대격변 패치 및 초기화 점검 중입니다. 잠시 후 다시 접속해 주세요.' });
+      try { ws.close(1013, 'maintenance'); } catch {}
+      return;
+    }
     const clientId = crypto.randomBytes(6).toString('hex');
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || clientId).split(',')[0].trim();
     const meta = { id: clientId, userId: null, isGm: false, ip };
@@ -1049,6 +1054,62 @@ export function createNoirServer(options = {}) {
       httpServer.once('error', onError);
       httpServer.listen(port, primaryHost, () => {
         httpServer.removeListener('error', onError);
+        resolve(httpServer.address());
+      });
+    });
+  }
+
+  // 자동 시세 출렁임 틱 + 만료된 심야 항쟁/숙청 재판 자동 정산 (접속자 0명 시 완전 절전!)
+  const marketTickSec = Number(env.MARKET_TICK_SECONDS ?? 45);
+  let marketTimer = null;
+  if (Number.isFinite(marketTickSec) && marketTickSec >= 5) {
+    marketTimer = setInterval(() => {
+      if (clients.size === 0) return; // 접속자 0명일 때는 CPU/디스크 완전 절전!
+      tickMarketPrices(state);
+      const noirSettled = tickExpiredNoirEvents(state);
+      storage.scheduleSave(5000);
+      if (noirSettled) broadcastState();
+      else broadcastMarketTick();
+    }, marketTickSec * 1000);
+    marketTimer.unref?.();
+  }
+
+  function close() {
+    if (autoTimer) clearInterval(autoTimer);
+    if (marketTimer) clearInterval(marketTimer);
+    storage.saveNow(state);
+    wss.close();
+    return new Promise((resolve) => httpServer.close(() => resolve()));
+  }
+
+  return { httpServer, wss, state, storage, listen, close };
+}
+
+// 직접 실행 시 서버 기동 + SIGTERM/SIGINT 안전 종료
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const srv = createNoirServer();
+  const port = Number(process.env.PORT || 3000);
+  const host = process.env.HOST || '0.0.0.0';
+
+  srv
+    .listen(port, host)
+    .then((addr) => {
+      console.log(`[선문야사: 흑야 IF] 서버 가동 -> http://${addr.address}:${addr.port} (저장소: ${srv.storage.info.source})`);
+    })
+    .catch((err) => {
+      console.error('[server] 기동 실패:', err);
+      process.exit(1);
+    });
+
+  const gracefulShutdown = (sig) => {
+    console.log(`[server] ${sig} 수신 — 상태 즉시 저장 후 종료합니다.`);
+    srv.close().finally(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+}
+    httpServer.removeListener('error', onError);
         resolve(httpServer.address());
       });
     });
