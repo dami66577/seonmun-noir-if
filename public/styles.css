@@ -1439,3 +1439,53 @@ body {
   gap: 10px;
 }
 
+/* ==================== 우측 고정 세로 실시간 채팅 사이드바 (데스크톱 >= 1100px) ==================== */
+:root {
+  --chat-rail-w: clamp(320px, 24vw, 385px);
+}
+
+@media (min-width: 1100px) {
+  body.has-chat-rail {
+    padding-right: var(--chat-rail-w);
+  }
+  body.has-chat-rail .live-chat-fab {
+    display: none;
+  }
+  body.has-chat-rail .toast-stack {
+    right: calc(var(--chat-rail-w) + 16px);
+  }
+  body.has-chat-rail .noir-cutin {
+    right: calc(var(--chat-rail-w) + 16px);
+  }
+  .live-chat-drawer {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--chat-rail-w);
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    border-left: 1px solid color-mix(in srgb, var(--amber) 34%, var(--border));
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.36);
+    z-index: 55;
+  }
+  .live-chat-head {
+    padding: 12px 14px;
+    flex-wrap: wrap;
+  }
+  .live-chat-messages {
+    padding: 12px;
+    gap: 8px;
+  }
+  .live-chat-form {
+    padding: 10px 12px;
+    align-items: flex-end;
+  }
+  .live-chat-form .chat-textarea {
+    min-height: 44px;
+    max-height: 110px;
+  }
+}
+
+

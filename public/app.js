@@ -1266,7 +1266,8 @@ function renderChatDrawer() {
   const list = filterMessagesFor(drawerChannel, drawerRpSub);
   const box = $('#liveChatMessages');
   const me = state.me;
-  box.innerHTML = list.slice(-40).map((m) => {
+  const isNearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
+  box.innerHTML = list.slice(-80).map((m) => {
     const sect = getSect(m.sectId);
     const canManage = Boolean((me && m.userId === me.id) || state.isGm);
     return `
@@ -1299,31 +1300,68 @@ function renderChatDrawer() {
       toast(res.ok ? res.message : res.error, !res.ok);
     });
   });
-  box.scrollTop = box.scrollHeight;
+  if (isNearBottom) box.scrollTop = box.scrollHeight;
 }
 
 function initLiveChatDrawer() {
   const fab = $('#liveChatFab');
   const drawer = $('#liveChatDrawer');
-  const toggle = (forceOpen) => {
-    const open = typeof forceOpen === 'boolean' ? forceOpen : drawer.classList.contains('hidden');
+  const RAIL_COLLAPSED_KEY = 'seonmun_noir_chat_rail_collapsed';
+  const isDesktopRail = () => window.innerWidth >= 1100;
+
+  const setOpen = (open, persistDesktop = false) => {
     drawer.classList.toggle('hidden', !open);
     fab.setAttribute('aria-expanded', String(open));
-    if (open) renderChatDrawer();
+    document.body.classList.toggle('has-chat-rail', Boolean(open && isDesktopRail()));
+    if (persistDesktop && isDesktopRail()) {
+      try { localStorage.setItem(RAIL_COLLAPSED_KEY, open ? '0' : '1'); } catch {}
+    }
+    if (open) {
+      renderChatDrawer();
+      const box = $('#liveChatMessages');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+    // 우측 사이드바 개폐 시 캔버스(항구 지도 등) 너비 재측정
+    if (harborMapCtrl && state) harborMapCtrl.update({ state, selectedDistrictId });
   };
-  fab.addEventListener('click', () => toggle());
-  $('#closeChatDrawerBtn').addEventListener('click', () => toggle(false));
+
+  // 데스크톱(>=1100px)에서는 기본적으로 우측 세로 채팅 사이드바를 펼쳐 둔 상태로 시작!
+  const collapsedSaved = (() => { try { return localStorage.getItem(RAIL_COLLAPSED_KEY) === '1'; } catch { return false; } })();
+  if (isDesktopRail() && !collapsedSaved) {
+    setOpen(true, false);
+  }
+
+  window.addEventListener('resize', () => {
+    const open = !drawer.classList.contains('hidden');
+    document.body.classList.toggle('has-chat-rail', Boolean(open && isDesktopRail()));
+  });
+
+  fab.addEventListener('click', () => setOpen(drawer.classList.contains('hidden'), true));
+  $('#closeChatDrawerBtn').addEventListener('click', () => setOpen(false, true));
   $$('[data-drawer-ch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       drawerChannel = btn.dataset.drawerCh;
       renderChatDrawer();
+      const box = $('#liveChatMessages');
+      if (box) box.scrollTop = box.scrollHeight;
     });
   });
   $$('[data-drawer-rp]').forEach((btn) => {
     btn.addEventListener('click', () => {
       drawerRpSub = btn.dataset.drawerRp;
       renderChatDrawer();
+      const box = $('#liveChatMessages');
+      if (box) box.scrollTop = box.scrollHeight;
     });
+  });
+  $('#liveChatDiceBtn')?.addEventListener('click', async () => {
+    if (!state?.me) {
+      openAuthModal(state?.config?.s1Only ? 'login' : (state?.config?.inviteOnly ? 'register' : 'login'));
+      return;
+    }
+    const sendCh = drawerChannel === 'rp' ? drawerRpSub : drawerChannel;
+    const res = await callRpc('chat.send', { channel: sendCh, text: '/주사위' });
+    if (!res.ok) toast(res.error, true);
   });
   const sendLiveChat = async () => {
     const inp = $('#liveChatInput');
@@ -1338,6 +1376,8 @@ function initLiveChatDrawer() {
     const res = await callRpc('chat.send', { channel: sendCh, text });
     if (!res.ok) return toast(res.error, true);
     inp.value = '';
+    const box = $('#liveChatMessages');
+    if (box) box.scrollTop = box.scrollHeight;
   };
   $('#liveChatSendBtn')?.addEventListener('click', sendLiveChat);
   $('#liveChatInput')?.addEventListener('keydown', (e) => {
