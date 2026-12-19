@@ -791,14 +791,46 @@ export function createNoirServer(options = {}) {
         type === 'contract.execute' ||
         type === 'market.manipulate' ||
         type === 'roulette.start' ||
-        type === 'roulette.pull'
+        type === 'roulette.pull' ||
+        type === 'npc.duel' ||
+        type === 'npc.assassinate' ||
+        type === 'npc.interrogate' ||
+        type === 'npc.recruit_spy' ||
+        type === 'customs.next' ||
+        type === 'customs.judge' ||
+        type === 'radio.tune' ||
+        type === 'bar.serve' ||
+        type === 'breach.start' ||
+        type === 'breach.pick' ||
+        type === 'fixer.run' ||
+        type === 'front.buy' ||
+        type === 'front.launder' ||
+        type === 'dilemma.play' ||
+        type === 'short.open' ||
+        type === 'short.close' ||
+        type === 'corp.trade'
       ) {
         const res = handleNoirOp(state, user, type, payload);
         if (!res.ok) return reply(res);
         storage.scheduleSave();
-        if (type === 'spy.enlist' || type === 'auction.bid' || type === 'pawn.pledge' || type === 'pawn.redeem' || type === 'duel.loadout') {
-          // 비밀/개인성 액션은 당사자 + 필요 시 공용 입찰자 수 반영
-          if (type === 'auction.bid') broadcastState();
+        if (
+          type === 'spy.enlist' ||
+          type === 'auction.bid' ||
+          type === 'pawn.pledge' ||
+          type === 'pawn.redeem' ||
+          type === 'duel.loadout' ||
+          type === 'customs.next' ||
+          type === 'customs.judge' ||
+          type === 'radio.tune' ||
+          type === 'bar.serve' ||
+          type === 'breach.start' ||
+          type === 'front.buy' ||
+          type === 'front.launder' ||
+          type === 'dilemma.play' ||
+          type === 'short.open' ||
+          type === 'short.close'
+        ) {
+          if (type === 'auction.bid' || type === 'bar.serve') broadcastState();
           else sendStateToOne(ws);
         } else {
           broadcastState();
@@ -1054,62 +1086,6 @@ export function createNoirServer(options = {}) {
       httpServer.once('error', onError);
       httpServer.listen(port, primaryHost, () => {
         httpServer.removeListener('error', onError);
-        resolve(httpServer.address());
-      });
-    });
-  }
-
-  // 자동 시세 출렁임 틱 + 만료된 심야 항쟁/숙청 재판 자동 정산 (접속자 0명 시 완전 절전!)
-  const marketTickSec = Number(env.MARKET_TICK_SECONDS ?? 45);
-  let marketTimer = null;
-  if (Number.isFinite(marketTickSec) && marketTickSec >= 5) {
-    marketTimer = setInterval(() => {
-      if (clients.size === 0) return; // 접속자 0명일 때는 CPU/디스크 완전 절전!
-      tickMarketPrices(state);
-      const noirSettled = tickExpiredNoirEvents(state);
-      storage.scheduleSave(5000);
-      if (noirSettled) broadcastState();
-      else broadcastMarketTick();
-    }, marketTickSec * 1000);
-    marketTimer.unref?.();
-  }
-
-  function close() {
-    if (autoTimer) clearInterval(autoTimer);
-    if (marketTimer) clearInterval(marketTimer);
-    storage.saveNow(state);
-    wss.close();
-    return new Promise((resolve) => httpServer.close(() => resolve()));
-  }
-
-  return { httpServer, wss, state, storage, listen, close };
-}
-
-// 직접 실행 시 서버 기동 + SIGTERM/SIGINT 안전 종료
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const srv = createNoirServer();
-  const port = Number(process.env.PORT || 3000);
-  const host = process.env.HOST || '0.0.0.0';
-
-  srv
-    .listen(port, host)
-    .then((addr) => {
-      console.log(`[선문야사: 흑야 IF] 서버 가동 -> http://${addr.address}:${addr.port} (저장소: ${srv.storage.info.source})`);
-    })
-    .catch((err) => {
-      console.error('[server] 기동 실패:', err);
-      process.exit(1);
-    });
-
-  const gracefulShutdown = (sig) => {
-    console.log(`[server] ${sig} 수신 — 상태 즉시 저장 후 종료합니다.`);
-    srv.close().finally(() => process.exit(0));
-  };
-  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
-}
-    httpServer.removeListener('error', onError);
         resolve(httpServer.address());
       });
     });

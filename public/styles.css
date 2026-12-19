@@ -1290,3 +1290,40 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==================== 보물상자 v3: 5×5 세관 금고 암호 격자 ==================== */
+.breach-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(44px, 56px));
+  gap: 6px;
+  margin-top: 8px;
+}
+.breach-cell {
+  aspect-ratio: 1;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-serif);
+  font-size: 1.15rem;
+  font-weight: 900;
+  cursor: not-allowed;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.breach-cell.is-legal {
+  cursor: pointer;
+  color: var(--text);
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface));
+}
+.breach-cell.is-legal:hover {
+  transform: translateY(-2px);
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.breach-cell.is-used {
+  border-color: var(--jade);
+  color: var(--jade);
+  opacity: 0.48;
+  text-decoration: line-through;
+}

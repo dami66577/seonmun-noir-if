@@ -118,6 +118,7 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
             <button type="button" class="btn-accent-sm" data-gm-btn="advance_round">다음 일차(라운드) 정산</button>
             <button type="button" class="btn-ghost-sm" data-gm-btn="settle_auction">블라인드 경매 즉시 마감</button>
             <button type="button" class="btn-danger-sm" data-gm-btn="reset_season">2주 시즌 즉시 결산 & 차기 시즌 개막</button>
+            <button type="button" class="btn-danger-sm" data-gm-btn="reboot_season1">🔄 시즌 1 리부트 초기화 (계정 유지)</button>
           </div>
         </div>
 

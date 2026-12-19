@@ -86,6 +86,38 @@ import {
   settleExpiredNoirV2,
   buildPublicNoirV2Snapshot,
 } from './noirOpsV2.js';
+import {
+  ensureNpcs,
+  refreshNpcsDaily,
+  duelNpc,
+  assassinateNpc,
+  interrogateNpc,
+  recruitNpcSpy,
+  buildPublicNpcSnapshot,
+} from './noirNpcs.js';
+import {
+  HARBOR_CORPS,
+  ensureVaultV3State,
+  generateRadioStations,
+  startCustomsShift,
+  judgeCustomsVisitor,
+  tuneRadioFrequency,
+  serveBarDrink,
+  startVaultBreach,
+  pickVaultBreachCell,
+  runFixerOrConvoy,
+  buyOrUpgradeFront,
+  launderViaFront,
+  payDailyFrontIncome,
+  playPrisonersDilemma,
+  openShortPosition,
+  closeShortPosition,
+  checkShortMarginCalls,
+  tradeCorpShare,
+  payDailyCorpDividends,
+  buildPublicVaultV3Snapshot,
+  buildPersonalVaultV3Snapshot,
+} from './noirVaultV3.js';
 
 const MAX_CHAT_MESSAGES = 240;
 const MAX_NEWS_ARTICLES = 36;
@@ -241,6 +273,7 @@ function createWarmedMarket(scenario, day) {
 export function tickMarketPrices(state) {
   const scenario = getCurrentScenario(state);
   state.market = rollMarketPrices(state.market, scenario, state.season.day || 1, { keepCustoms: true });
+  checkShortMarginCalls(state, { addNews, addSystemChat, pushDm });
   return state.market;
 }
 
@@ -385,8 +418,82 @@ export function createInitialState(env = process.env) {
     createdAt: now,
   };
   state.legacyDirectory = {};
+  state.rebootVersion = 3;
+  ensureNpcs(state);
+  ensureVaultV3State(state);
 
   return state;
+}
+
+/** v3 느와르 대격변 리부트 초기화: 계정·비밀번호·아바타·시즌1 연동·초대코드는 보존하고 제1시즌 1일차로 깔끔하게 초기화! */
+export function rebootToSeason1V3(state, reason = '느와르 대격변 v3 시즌 1 리부트 초기화') {
+  const now = Date.now();
+  const scenario = SEASON_SCENARIOS[0];
+  state.rebootVersion = 3;
+  state.season = {
+    number: 1,
+    day: 1,
+    totalDays: GAME_META.seasonDays,
+    scenarioId: scenario.id,
+    startedAt: now,
+    endsAt: now + GAME_META.seasonDays * 24 * 60 * 60 * 1000,
+    baekPoints: 0,
+    heukPoints: 0,
+    neutralTrades: 0,
+    round: 1,
+    lastRolloverKstDate: getKstDateKey(now),
+  };
+  state.districts = createInitialDistricts();
+  state.market = createWarmedMarket(scenario, 1);
+  state.orders = [];
+  state.dms = {};
+  state.hallOfFame = [];
+  state.stats = { totalTrades: 0, totalSaltScams: 0 };
+  resetNoirForNewSeason(state);
+  ensureNpcs(state);
+  ensureVaultV3State(state);
+  state.noir.radioStations = generateRadioStations(state);
+
+  for (const user of Object.values(state.users || {})) {
+    const keepSect = user.season?.sectId || user.lastSectId || 'hwayang';
+    user.lastSectId = keepSect;
+    user.season = createFreshSeasonData(keepSect, true);
+    user.season.fronts = {};
+    user.season.epithets = [];
+    user.season.activeEpithet = '';
+    user.career = { seasonsPlayed: 1, totalProfit: 0, totalDistrictOps: 0, totalArticles: 0, medals: [] };
+  }
+
+  state.news = [
+    {
+      id: makeId('news'),
+      season: 1,
+      day: 1,
+      category: '대격변',
+      headline: '《선문야사: 흑야 IF》 느와르 대격변 리부트 — 제0부두 50인 암흑가 전면 개막!',
+      subhead: '세관 검문소 · FM 도청 · 심야 바텐딩 · 5×5 금고 해독 · 위장업소(약국·국수집) 세탁 · 공매도/경영권 동시 개장',
+      body: `${reason} 완료! 10개 부두에 살아있는 50명의 NPC와 비밀 밀정들이 배치되었으며, 매일 한국시간 00:00(자정) 정산 체계로 새 2주 시즌이 막을 올렸습니다.`,
+      quote: '주식판만 보던 시대는 끝났다. 오늘 밤 제0부두의 진짜 주인을 가린다.',
+      quoteBy: '제선웅 (현천기문)',
+      authorName: '흑야판 편집국',
+      authorSect: 'hyeoncheon',
+      createdAt: now,
+    },
+  ];
+  state.chat = [
+    {
+      id: makeId('chat'),
+      channel: 'all',
+      userId: 'system',
+      name: '흑야판 속보',
+      sectId: 'hyeoncheon',
+      text: '🔥 [느와르 대격변 리부트 완료!] 제1시즌 1일차로 깔끔하게 초기화되었습니다! (기존 계정 유지 · 살아있는 NPC 50명 · 암흑 공작소 · 약국/음식점 세탁 · 공매도 오픈)',
+      createdAt: now,
+      reports: [],
+      hidden: false,
+    },
+  ];
+  return { ok: true, season: 1, day: 1 };
 }
 
 export function ensureStateIntegrity(state, env = process.env) {
@@ -449,6 +556,17 @@ export function ensureStateIntegrity(state, env = process.env) {
     }
   }
   ensureNoirState(state);
+
+  // 구버전(/data/state.json) 최초 부팅 시 1회 자동 시즌 1 리부트 초기화!
+  if ((state.rebootVersion || 0) < 3) {
+    if (env.SKIP_V3_REBOOT !== '1' && (Object.keys(state.users).length > 0 || (state.season?.day || 1) > 1 || (state.season?.number || 1) > 1)) {
+      rebootToSeason1V3(state, '느와르 대격변 v3 자동 리부트');
+    } else {
+      state.rebootVersion = 3;
+    }
+  }
+  ensureNpcs(state);
+  ensureVaultV3State(state);
 
   // 기존 유저 필수 필드 보정
   for (const user of Object.values(state.users)) {
@@ -1249,6 +1367,12 @@ export function performMarketTrade(state, user, { action, commodityId, qty, cutW
     }
     let revenue = Math.round(price * amount * mult);
 
+    // 항만 4대 상회 30%+ 대주주 매도 우대 (+8%)
+    const matchingCorp = HARBOR_CORPS.find((c) => c.commodityId === commodityId);
+    if (matchingCorp && (state.noir?.corpHoldings?.[matchingCorp.id]?.[user.id] || 0) >= 30) {
+      revenue = Math.round(revenue * 1.08);
+    }
+
     // 점령 구역 보호비(자릿세) 4% 징수 (타 진영 점령 부두에서 거래 시 해당 진영 금고에 적립)
     let racketNote = '';
     const curDistId = user.season.currentDistrictId || 'hwahu_bakery';
@@ -1860,7 +1984,11 @@ export function advanceRound(state, reason = '일일 정산', now = Date.now()) 
     else if (sect.side === 'heuk') dividend += Math.round(heukTax * 0.25);
     else dividend += 180; // 중립 4길드 기본 수임료 배당
     u.season.silver += dividend;
+    payDailyFrontIncome(u);
   }
+  payDailyCorpDividends(state);
+  refreshNpcsDaily(state);
+  ensureVaultV3State(state).radioStations = generateRadioStations(state);
 
   const customsDist = DISTRICT_MAP[state.market.customsDistrictId];
   const sugarPrice = state.market.prices.white_sugar;
@@ -2066,6 +2194,8 @@ export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.en
     noir: {
       ...buildPublicNoirSnapshot(state),
       ...buildPublicNoirV2Snapshot(state),
+      ...buildPublicVaultV3Snapshot(state),
+      npcs: buildPublicNpcSnapshot(state),
     },
     roster,
     config: {
@@ -2143,6 +2273,7 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
       incomingOaths: (state.noir?.oathRequests || []).filter((r) => r.toId === user.id),
       incomingExtortions: (state.noir?.extortions || []).filter((e) => e.toId === user.id && e.expiresAt > Date.now()),
       completedContractIds: (state.noir?.contracts || []).filter((c) => c.completedBy?.includes(user.id)).map((c) => c.id),
+      ...buildPersonalVaultV3Snapshot(state, user),
       duelLoadout: user.season.duelLoadout || { tactic: 'rush', slots: ['strike', 'sig', 'guard'] },
       inventory: user.season.inventory,
       avgCosts: user.season.avgCosts || {},
@@ -2375,6 +2506,23 @@ export function handleNoirOp(state, user, op, payload) {
     case 'market.manipulate': return manipulateMarket(state, user, payload, helpers);
     case 'roulette.start': return startSaltRoulette(state, user, payload, helpers);
     case 'roulette.pull': return pullSaltRoulette(state, user, helpers);
+    case 'npc.duel': return duelNpc(state, user, payload, helpers);
+    case 'npc.assassinate': return assassinateNpc(state, user, payload, helpers);
+    case 'npc.interrogate': return interrogateNpc(state, user, payload, helpers);
+    case 'npc.recruit_spy': return recruitNpcSpy(state, user, payload, helpers);
+    case 'customs.next': return startCustomsShift(state, user);
+    case 'customs.judge': return judgeCustomsVisitor(state, user, payload, helpers);
+    case 'radio.tune': return tuneRadioFrequency(state, user, payload);
+    case 'bar.serve': return serveBarDrink(state, user, payload);
+    case 'breach.start': return startVaultBreach(state, user);
+    case 'breach.pick': return pickVaultBreachCell(state, user, payload, helpers);
+    case 'fixer.run': return runFixerOrConvoy(state, user, payload, helpers);
+    case 'front.buy': return buyOrUpgradeFront(state, user, payload);
+    case 'front.launder': return launderViaFront(state, user, payload, helpers);
+    case 'dilemma.play': return playPrisonersDilemma(state, user, payload, helpers);
+    case 'short.open': return openShortPosition(state, user, payload);
+    case 'short.close': return closeShortPosition(state, user, payload);
+    case 'corp.trade': return tradeCorpShare(state, user, payload, helpers);
     default: return { ok: false, error: '알 수 없는 조직 작전입니다.' };
   }
 }
@@ -2446,6 +2594,11 @@ export function handleGmAction(state, storage, { action, params = {} }, env = pr
     case 'reset_season': {
       const res = startNextSeason(state, cleanText(params.reason || '운영진 시즌 전환', 40));
       return { ok: true, message: `제${res.season}시즌을 시작하고 명예의 전당에 기록했습니다!`, saveNow: true };
+    }
+
+    case 'reboot_season1': {
+      rebootToSeason1V3(state, cleanText(params.reason || '운영진 시즌 1 전체 리부트 초기화', 40));
+      return { ok: true, message: '🔄 계정·연동 정보를 보존하고 제1시즌 1일차 + 50인 NPC로 깔끔하게 초기화했습니다!', saveNow: true };
     }
 
     case 'settle_auction': {

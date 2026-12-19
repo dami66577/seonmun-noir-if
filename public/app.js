@@ -17,6 +17,7 @@ import {
   bindPayphoneEvents,
 } from './noirTabs.js';
 import { noirSfx, unlockAudio, isMuted, setMuted } from './noirSound.js';
+import { renderNoirDeskTab } from './noirDeskTab.js';
 
 const STORAGE_TOKEN_KEY = 'seonmun_noir_token';
 const STORAGE_GM_KEY = 'seonmun_noir_gm_key';
@@ -1181,6 +1182,7 @@ function renderActiveTab() {
   else if (activeTab === 'market') renderMarketTab();
   else if (activeTab === 'orders') renderOrdersTab();
   else if (activeTab === 'syndicate') renderSyndicateTab(tabViewport, { state, catalog, callRpc, toast, openDuelModal });
+  else if (activeTab === 'desk') renderNoirDeskTab(tabViewport, { state, catalog, callRpc, toast });
   else if (activeTab === 'news') renderNewsTab();
   else if (activeTab === 'chat') renderChatTab();
   else if (activeTab === 'hall') renderHallTab();
@@ -2033,6 +2035,65 @@ function renderMarketTab() {
         ${renderPawnshopHtml(state, catalog)}
       </div>
     </div>
+
+    <!-- 📉 공매도(숏) & 강제 청산(마진콜) · 🏛️ 항만 4대 상회 지분 51% 경영권 -->
+    <div class="grid-equal" style="margin-top:16px">
+      <section class="panel" style="border-top:3px solid var(--seal)">
+        <div class="section-head">
+          <h2>📉 백당 공매도(숏) & 마진콜</h2>
+          <span class="muted-line">증거금 50% · 하락 시 수익 · +35% 폭등 시 강제청산</span>
+        </div>
+        ${(me?.myShorts || []).length ? `
+          <div class="commodity-list" style="margin-bottom:10px">
+            ${(me.myShorts || []).map((p) => {
+              const pnlCls = p.unrealizedPnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+              return `
+                <div class="pipe-row">
+                  <span>
+                    <strong>${esc(p.itemName)} ×${p.qty}</strong>
+                    (진입 ${p.entryPrice} → 현재 ${p.curPrice}냥 · 평가 <span class="${pnlCls}">${p.unrealizedPnl >= 0 ? '+' : ''}${p.unrealizedPnl.toLocaleString()}냥</span>)
+                  </span>
+                  <button type="button" class="btn-amber-sm" data-short-close="${p.id}">청산</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : '<p class="muted-line" style="margin-bottom:10px">고점이라고 판단되는 품목에 하락 베팅(공매도)을 걸 수 있습니다! (동시 최대 3건)</p>'}
+        <form id="shortOpenForm" class="chat-form">
+          <select name="commodityId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
+            ${catalog.commodities.map((c) => `<option value="${c.id}">${esc(c.name)} (현재 ${(m.prices[c.id] || c.basePrice).toLocaleString()}냥)</option>`).join('')}
+          </select>
+          <input type="number" name="qty" value="2" min="1" max="20" style="max-width:74px">
+          <button type="submit" class="btn-danger-sm" ${!me ? 'disabled' : ''}>📉 공매도 진입</button>
+        </form>
+      </section>
+
+      <section class="panel" style="border-top:3px solid var(--amber)">
+        <div class="section-head">
+          <h2>🏛️ 항만 4대 상회 지분 & 51% 경영권</h2>
+          <span class="muted-line">30% 대주주 매도 +8% · 51% 경영권 독점 배당!</span>
+        </div>
+        <div class="commodity-list">
+          ${(state.noir?.corps || []).map((corp) => {
+            const mySh = me?.myCorpShares?.[corp.id] || 0;
+            return `
+              <div class="commodity-row">
+                <div class="commodity-info">
+                  <strong>${esc(corp.name)}</strong>
+                  ${corp.controllerName ? `<span class="owner-contested">👑 경영권: ${esc(corp.controllerName)}</span>` : '<span class="muted-line">(경영권 공석)</span>'}
+                  <span class="sub">${esc(corp.desc)} · 주가 <strong class="price-tag">${corp.sharePrice}냥</strong> · 잔여 ${corp.remainingShares}주 · 내 지분 <strong>${mySh}%</strong></span>
+                </div>
+                <div class="trade-controls">
+                  <button type="button" class="btn-amber-sm" data-corp-buy="${corp.id}" data-corp-qty="5" ${!me || corp.remainingShares < 1 ? 'disabled' : ''}>+5주</button>
+                  <button type="button" class="btn-ghost-sm" data-corp-buy="${corp.id}" data-corp-qty="10" ${!me || corp.remainingShares < 1 ? 'disabled' : ''}>+10주</button>
+                  <button type="button" class="btn-danger-sm" data-corp-sell="${corp.id}" data-corp-qty="5" ${!me || mySh < 1 ? 'disabled' : ''}>-5주</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+    </div>
   `;
 
   bindJailBannerEvents();
@@ -2045,6 +2106,34 @@ function renderMarketTab() {
     const res = await callRpc('market.manipulate', { commodityId, direction });
     if (res.ok) noirSfx.typewriter();
     toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#shortOpenForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const res = await callRpc('short.open', { commodityId: fd.get('commodityId'), qty: Number(fd.get('qty')) });
+    if (res.ok) noirSfx.typewriter();
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelectorAll('[data-short-close]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('short.close', { positionId: btn.dataset.shortClose });
+      if (res.ok) noirSfx.coin();
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  tabViewport.querySelectorAll('[data-corp-buy]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('corp.trade', { corpId: btn.dataset.corpBuy, action: 'buy', shares: Number(btn.dataset.corpQty) });
+      if (res.ok) noirSfx.coin();
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
+  });
+  tabViewport.querySelectorAll('[data-corp-sell]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const res = await callRpc('corp.trade', { corpId: btn.dataset.corpSell, action: 'sell', shares: Number(btn.dataset.corpQty) });
+      if (res.ok) noirSfx.coin();
+      toast(res.ok ? res.message : res.error, !res.ok);
+    });
   });
 
   // studio-vault seonmun_ui_kit lineChart 마운트

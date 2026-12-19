@@ -694,4 +694,121 @@ test('한국시간(KST) 00:00 자정 고정 일차 정산 테스트 (중복/재�
   assert.equal(st.season.day, 4);
 });
 
+test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청·바텐딩·5x5금고·이중배신·약국/음식점 세탁·공매도·상회경영권·시즌1 리부트)', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seonmun-noir-v3-'));
+  const srv = createNoirServer({
+    env: {
+      DATA_DIR: tmpDir,
+      ADMIN_KEY: 'test-admin',
+      INVITE_ONLY: '0',
+      S1_ONLY: '0',
+      AUTO_ROUND_MINUTES: '0',
+      MARKET_TICK_SECONDS: '0',
+    },
+  });
+  const addr = await srv.listen(0, '127.0.0.1');
+
+  try {
+    const wsUrl = `ws://127.0.0.1:${addr.port}/ws`;
+    const c1 = await connectClient(wsUrl);
+    const r1 = await c1.call('auth.register', { username: 'v3_master', displayName: '흑야지배자', password: 'password123', sectId: 'hwayang' });
+    assert.equal(r1.ok, true);
+
+    // 1. 50인 NPC 존재 및 isSpy 비공개 검증
+    assert.equal(srv.state.noir.npcs.length, 50);
+    const snap1 = [...c1.inbox].reverse().find((m) => m.type === 'state')?.state || c1.initPacket.state;
+    assert.equal(snap1.noir.npcs.length, 50);
+    assert.equal(snap1.noir.npcs[0].isSpy, undefined);
+
+    // NPC 심문 -> 평정심 감소 및 자백, NPC 습격/암살/포섭 검증
+    const targetNpc = srv.state.noir.npcs.find((x) => x.status === 'active' && x.districtId !== 'hwahu_bakery');
+    srv.state.users[r1.userId].season.ap = 12;
+    srv.state.users[r1.userId].season.silver = 5000;
+    const intRes = await c1.call('npc.interrogate', { npcId: targetNpc.id, tactic: 'present' });
+    assert.equal(intRes.ok, true);
+    const recRes = await c1.call('npc.recruit_spy', { npcId: targetNpc.id });
+    assert.equal(recRes.ok, true);
+    const assRes = await c1.call('npc.assassinate', { npcId: targetNpc.id });
+    assert.equal(assRes.ok, true);
+    assert.equal(targetNpc.status, 'dead');
+
+    // 2. 세관 검문소 서류 호출 & 판정
+    srv.state.users[r1.userId].season.ap = 12;
+    const cNext = await c1.call('customs.next');
+    assert.equal(cNext.ok, true);
+    assert.ok(cNext.visitor?.name);
+    const cJudge = await c1.call('customs.judge', { decision: 'approve' });
+    assert.equal(cJudge.ok, true);
+
+    // 3. FM 주파수 도청 튜너
+    const targetFreq = srv.state.noir.radioStations[0].freq;
+    const rTune = await c1.call('radio.tune', { freq: targetFreq });
+    assert.equal(rTune.ok, true);
+    assert.equal(rTune.decoded, true);
+
+    // 4. 심야 밀실 주점 바텐딩
+    const barRes = await c1.call('bar.serve', { ingredients: ['liquor', 'sugar_syrup'] });
+    assert.equal(barRes.ok, true);
+
+    // 5. 5×5 세관 금고 암호 격자 해독
+    srv.state.users[r1.userId].season.ap = 12;
+    const brStart = await c1.call('breach.start');
+    assert.equal(brStart.ok, true);
+    assert.equal(brStart.breach.grid.length, 5);
+    const brPick = await c1.call('breach.pick', { row: 0, col: 0 });
+    assert.equal(brPick.ok, true);
+
+    // 6. 픽서 의뢰 · 의뢰인 이중배신
+    srv.state.users[r1.userId].season.ap = 12;
+    const fxRes = await c1.call('fixer.run', { jobType: 'fixer_heist', doubleCross: true });
+    assert.equal(fxRes.ok, true);
+    assert.equal(fxRes.doubleCross, true);
+
+    // 7. 위장 업소(약국 · 국수집) 인수 및 자금 세탁
+    srv.state.users[r1.userId].season.silver = 5000;
+    srv.state.users[r1.userId].season.ap = 12;
+    srv.state.users[r1.userId].season.heat = 40;
+    const buyPharm = await c1.call('front.buy', { frontId: 'pharmacy' });
+    assert.equal(buyPharm.ok, true);
+    const buyRest = await c1.call('front.buy', { frontId: 'restaurant' });
+    assert.equal(buyRest.ok, true);
+    const launderRes = await c1.call('front.launder', { frontId: 'pharmacy', amount: 500 });
+    assert.equal(launderRes.ok, true);
+    assert.ok(srv.state.users[r1.userId].season.heat < 40);
+
+    // 8. 죄수의 딜레마 심리전
+    const dilRes = await c1.call('dilemma.play', { stake: 200, choice: 'betray' });
+    assert.equal(dilRes.ok, true);
+
+    // 9. 공매도(숏) 진입/청산 & 상회 지분 매입
+    srv.state.users[r1.userId].season.silver = 10000;
+    const shOpen = await c1.call('short.open', { commodityId: 'white_sugar', qty: 2 });
+    assert.equal(shOpen.ok, true);
+    const shClose = await c1.call('short.close', { positionId: shOpen.position.id });
+    assert.equal(shClose.ok, true);
+
+    const corpBuy = await c1.call('corp.trade', { corpId: 'hanbing_logi', action: 'buy', shares: 10 });
+    assert.equal(corpBuy.ok, true);
+    assert.equal(srv.state.noir.corpHoldings.hanbing_logi[r1.userId], 10);
+
+    // 10. GM 시즌 1 리부트 초기화 (계정 보존 + 시즌1 1일차 + 50인 NPC 리셋)
+    const gmAuth = await c1.call('gm.auth', { adminKey: 'test-admin' });
+    assert.equal(gmAuth.ok, true);
+    srv.state.season.day = 9;
+    const rebootRes = await c1.call('gm.action', { action: 'reboot_season1', params: { reason: '테스트 리부트' } });
+    assert.equal(rebootRes.ok, true);
+    assert.equal(srv.state.season.number, 1);
+    assert.equal(srv.state.season.day, 1);
+    assert.ok(srv.state.users[r1.userId]); // 계정 보존 확인!
+    assert.equal(srv.state.users[r1.userId].season.silver, 600);
+    assert.equal(srv.state.noir.npcs.length, 50);
+
+    c1.ws.close();
+  } finally {
+    await srv.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
 
