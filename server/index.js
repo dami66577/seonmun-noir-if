@@ -159,9 +159,10 @@ export function createNoirServer(options = {}) {
   const storage = createStorage(options.rootDir || ROOT_DIR, env);
 
   const loaded = storage.loadState();
+  const prevRebootVer = loaded?.rebootVersion || 0;
   const state = loaded ? ensureStateIntegrity(loaded, env) : createInitialState(env);
-  if (!loaded) {
-    state.config.inviteOnly = isInviteRequired(state, env);
+  if (!loaded || prevRebootVer !== state.rebootVersion) {
+    if (!loaded) state.config.inviteOnly = isInviteRequired(state, env);
     storage.saveNow(state);
   }
   storage.bindStateGetter(() => state);

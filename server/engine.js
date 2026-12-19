@@ -423,7 +423,7 @@ export function createInitialState(env = process.env) {
     createdAt: now,
   };
   state.legacyDirectory = {};
-  state.rebootVersion = 3;
+  state.rebootVersion = 4;
   ensureNpcs(state);
   ensureVaultV3State(state);
 
@@ -431,10 +431,10 @@ export function createInitialState(env = process.env) {
 }
 
 /** v3 느와르 대격변 리부트 초기화: 계정·비밀번호·아바타·시즌1 연동·초대코드는 보존하고 제1시즌 1일차로 깔끔하게 초기화! */
-export function rebootToSeason1V3(state, reason = '느와르 대격변 v3 시즌 1 리부트 초기화') {
+export function rebootToSeason1V3(state, reason = '느와르 대격변 시즌 1 리부트 초기화') {
   const now = Date.now();
   const scenario = SEASON_SCENARIOS[0];
-  state.rebootVersion = 3;
+  state.rebootVersion = 4;
   state.season = {
     number: 1,
     day: 1,
@@ -475,9 +475,9 @@ export function rebootToSeason1V3(state, reason = '느와르 대격변 v3 시즌
       season: 1,
       day: 1,
       category: '대격변',
-      headline: '《선문야사: 흑야 IF》 느와르 대격변 리부트 — 제0부두 50인 암흑가 전면 개막!',
-      subhead: '세관 검문소 · FM 도청 · 심야 바텐딩 · 5×5 금고 해독 · 위장업소(약국·국수집) 세탁 · 공매도/경영권 동시 개장',
-      body: `${reason} 완료! 10개 부두에 살아있는 50명의 NPC와 비밀 밀정들이 배치되었으며, 매일 한국시간 00:00(자정) 정산 체계로 새 2주 시즌이 막을 올렸습니다.`,
+      headline: '《선문야사: 흑야 IF》 도트 대격변 리부트 — 제0부두 100인 암흑가 전면 개막!',
+      subhead: '고퀄 도트 지도 · 100인 NPC 다굴 & 복수귀 환생 · 세관 검문 · FM 도청 · 바텐딩 · 약국/국수집/다방 세탁',
+      body: `${reason} 완료! 10개 부두에 살아있는 100명의 NPC와 비밀 밀정들이 배치되었으며, 매일 한국시간 00:00(자정) 정산 체계로 새 2주 시즌이 막을 올렸습니다.`,
       quote: '주식판만 보던 시대는 끝났다. 오늘 밤 제0부두의 진짜 주인을 가린다.',
       quoteBy: '제선웅 (현천기문)',
       authorName: '흑야판 편집국',
@@ -492,13 +492,86 @@ export function rebootToSeason1V3(state, reason = '느와르 대격변 v3 시즌
       userId: 'system',
       name: '흑야판 속보',
       sectId: 'hyeoncheon',
-      text: '🔥 [느와르 대격변 리부트 완료!] 제1시즌 1일차로 깔끔하게 초기화되었습니다! (기존 계정 유지 · 살아있는 NPC 50명 · 암흑 공작소 · 약국/음식점 세탁 · 공매도 오픈)',
+      text: '🔥 [느와르 대격변 리부트 완료!] 제1시즌 1일차로 깔끔하게 초기화되었습니다! (도트 지도 · 살아있는 NPC 100명 · 조직 다굴 사망/복수귀 환생 · 암흑 공작소 오픈)',
       createdAt: now,
       reports: [],
       hidden: false,
     },
   ];
   return { ok: true, season: 1, day: 1 };
+}
+
+/** v4 완전 백지 초기화: 서버 설정·초대코드·시즌1 동문 연동부만 남기고 모든 유저/체류자/세션/채팅/뉴스/시세를 싹 밀어 처음부터 재개장! */
+export function fullWipeToFreshStartV4(state, reason = '도트 대격변 · 100인 암흑가 전면 백지 초기화') {
+  const now = Date.now();
+  const scenario = SEASON_SCENARIOS[0];
+  state.rebootVersion = 4;
+  state.users = {};
+  state.usernames = {};
+  state.sessions = {};
+  state.orders = [];
+  state.dms = {};
+  state.tickets = [];
+  state.hallOfFame = [];
+  state.stats = { totalTrades: 0, totalSaltScams: 0 };
+  if (state.invites && typeof state.invites === 'object') {
+    for (const inv of Object.values(state.invites)) {
+      if (!inv || inv.revoked) continue;
+      inv.usedCount = 0;
+      inv.usedBy = [];
+    }
+  }
+  state.season = {
+    number: 1,
+    day: 1,
+    totalDays: GAME_META.seasonDays,
+    scenarioId: scenario.id,
+    startedAt: now,
+    endsAt: now + GAME_META.seasonDays * 24 * 60 * 60 * 1000,
+    baekPoints: 0,
+    heukPoints: 0,
+    neutralTrades: 0,
+    round: 1,
+    lastRolloverKstDate: getKstDateKey(now),
+  };
+  state.districts = createInitialDistricts();
+  state.market = createWarmedMarket(scenario, 1);
+  resetNoirForNewSeason(state);
+  ensureNpcs(state);
+  ensureVaultV3State(state);
+  state.noir.radioStations = generateRadioStations(state);
+  userScanCache.delete(state);
+
+  state.news = [
+    {
+      id: makeId('news'),
+      season: 1,
+      day: 1,
+      category: '개장',
+      headline: '《선문야사: 흑야 IF》 그랜드 리부트 — 제0부두 백지 개장!',
+      subhead: '고퀄 도트 항구 지도 · 100인 NPC 조직 다굴 & 복수귀 환생 · 암흑 공작소 · 위장업소 세탁 전면 오픈',
+      body: `${reason} 완료! 기존 체류자와 잔류 기록을 모두 정리하고 제1시즌 1일차로 완전히 새롭게 출발합니다. 시즌 1 동문은 기존 아이디·비밀번호로 바로 입장할 수 있으며, 상단 [📜 패치노트]에서 전체 변경 사항을 확인하세요.`,
+      quote: '모든 빚과 기록은 바닷속에 가라앉혔다. 오늘 밤, 제0부두는 처음부터 다시 시작한다.',
+      quoteBy: '제선웅 (현천기문)',
+      authorName: '흑야판 편집국',
+      authorSect: 'hyeoncheon',
+      createdAt: now,
+    },
+  ];
+  state.chat = [
+    {
+      id: makeId('chat'),
+      channel: 'all',
+      userId: 'system',
+      name: '흑야판 속보',
+      sectId: 'hyeoncheon',
+      text: '🔥 [서버 전면 초기화 · 제1시즌 1일차 백지 개장!] 기존 체류자·기록을 모두 정리하고 고퀄 도트 지도 + 100인 NPC 다굴 사망/복수귀 환생 + 암흑 공작소 체제로 새롭게 시작합니다! 상단 [📜 패치노트]를 확인해 주세요.',
+      createdAt: now,
+      reports: [],
+      hidden: false,
+    },
+  ];
+  return { ok: true, season: 1, day: 1, fullWipe: true };
 }
 
 export function ensureStateIntegrity(state, env = process.env) {
@@ -562,12 +635,15 @@ export function ensureStateIntegrity(state, env = process.env) {
   }
   ensureNoirState(state);
 
-  // 구버전(/data/state.json) 최초 부팅 시 1회 자동 시즌 1 리부트 초기화!
-  if ((state.rebootVersion || 0) < 3) {
-    if (env.SKIP_V3_REBOOT !== '1' && (Object.keys(state.users).length > 0 || (state.season?.day || 1) > 1 || (state.season?.number || 1) > 1)) {
-      rebootToSeason1V3(state, '느와르 대격변 v3 자동 리부트');
+  // 구버전(/data/state.json, rebootVersion < 4) 최초 부팅 시 1회 자동 완전 백지 초기화! (체류자·구기록 일괄 정리)
+  if ((state.rebootVersion || 0) < 4) {
+    if (
+      env.SKIP_V4_WIPE !== '1' &&
+      (Object.keys(state.users).length > 0 || state.chat.length > 0 || (state.season?.day || 1) > 1 || (state.season?.number || 1) > 1)
+    ) {
+      fullWipeToFreshStartV4(state, '도트 대격변 · 100인 암흑가 전면 백지 초기화');
     } else {
-      state.rebootVersion = 3;
+      state.rebootVersion = 4;
     }
   }
   ensureNpcs(state);
@@ -2698,7 +2774,12 @@ export function handleGmAction(state, storage, { action, params = {} }, env = pr
 
     case 'reboot_season1': {
       rebootToSeason1V3(state, cleanText(params.reason || '운영진 시즌 1 전체 리부트 초기화', 40));
-      return { ok: true, message: '🔄 계정·연동 정보를 보존하고 제1시즌 1일차 + 50인 NPC로 깔끔하게 초기화했습니다!', saveNow: true };
+      return { ok: true, message: '🔄 계정·연동 정보를 보존하고 제1시즌 1일차 + 100인 NPC로 깔끔하게 초기화했습니다!', saveNow: true };
+    }
+
+    case 'full_wipe_server': {
+      fullWipeToFreshStartV4(state, cleanText(params.reason || '운영진 서버 전면 백지 초기화', 40));
+      return { ok: true, message: '🧹 기존 체류자·유저·세션·기록을 모두 싹 밀고 제1시즌 1일차로 완전 백지 개장했습니다! (시즌1 연동·초대코드 유지)', saveNow: true };
     }
 
     case 'settle_auction': {

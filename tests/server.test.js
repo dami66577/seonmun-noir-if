@@ -857,6 +857,16 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     assert.equal(srv.state.users[r1.userId].season.silver, 600);
     assert.equal(srv.state.noir.npcs.length, 100);
 
+    // 11. GM 서버 완전 백지 초기화(full_wipe_server) — 체류자/유저/세션 0명, S1 연동부·초대코드 보존, 100인 NPC 리셋!
+    srv.state.legacyDirectory['tester_s1'] = { username: 'tester_s1', displayName: '시즌1동문', sectId: 'hwayang' };
+    const wipeRes = await c1.call('gm.action', { action: 'full_wipe_server', params: { reason: '전면 백지 테스트' } });
+    assert.equal(wipeRes.ok, true);
+    assert.equal(Object.keys(srv.state.users).length, 0);
+    assert.equal(Object.keys(srv.state.sessions).length, 0);
+    assert.ok(srv.state.legacyDirectory['tester_s1']);
+    assert.equal(srv.state.noir.npcs.length, 100);
+    assert.equal(srv.state.rebootVersion, 4);
+
     c1.ws.close();
   } finally {
     await srv.close();
