@@ -1746,7 +1746,7 @@ export function useGearItem(state, user, { itemId }) {
   if (itemId === 'wiretap_report') {
     user.season.gear[itemId] -= 1;
     user.season.intelUnlockedRound = state.market.round;
-    return { ok: true, message: '현천 기밀 전보를 해독했습니다! 다음 라운드 백당 시세 예고와 세관 단속 구역이 공개됩니다.' };
+    return { ok: true, message: '도청 보고서를 해독했습니다! 백당 주식판에서 다음 라운드 시세 예고와 세관 단속 구역을 바로 확인하세요.' };
   }
 
   return { ok: false, error: `${gear.name} 아이템은 거래나 구역 항쟁 시 자동으로 사용됩니다.` };

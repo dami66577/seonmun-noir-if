@@ -583,10 +583,10 @@ export const GEAR_ITEMS = Object.freeze([
   },
   {
     id: 'wiretap_report',
-    name: '현천 기밀 전보',
+    name: '도청 보고서',
     makerSect: 'hyeoncheon',
     costSilver: 200,
-    desc: '현천정보국 독점. 다음 라운드 백당 시세 예고 + 세관 단속 구역을 즉시 열람합니다.',
+    desc: '현천정보국 기밀 문서. 가방에서 사용하면 다음 라운드 전 품목 시세 예고 + 세관 불시검문 구역을 백당 주식판에서 즉시 열람합니다.',
   },
 ]);
 

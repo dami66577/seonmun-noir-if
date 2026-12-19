@@ -55,7 +55,7 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
         <div class="commodity-list">
           ${contracts.length ? contracts.map((c) => {
             const done = completedContracts.has(c.id);
-            const bonusTag = c.gearReward === 'forged_pass' ? ' + 위조통행증' : c.gearReward === 'wiretap_report' ? ' + 도청보고서' : c.kind === 'arson' ? ' + 적 점령 -12%' : '';
+            const bonusTag = c.gearReward === 'forged_pass' ? ' + 위조 통행증' : c.gearReward === 'wiretap_report' ? ' + 도청 보고서' : c.kind === 'arson' ? ' + 적 점령 -12%' : '';
             return `
               <div class="commodity-row">
                 <div class="commodity-info">
