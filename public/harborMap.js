@@ -338,6 +338,7 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       const isTurf = st?.noir?.turfWar?.districtId === d.id;
       const isRally = st?.noir?.rallyDistrict?.baek === d.id || st?.noir?.rallyDistrict?.heuk === d.id;
       const hereCount = (st?.roster || []).filter((u) => u.currentDistrictId === d.id).length;
+      const hereNpcCount = (st?.noir?.npcs || []).filter((n) => n.districtId === d.id && (n.status || 'active') === 'active').length;
 
       const ownerColor = d.isSanctuary
         ? '#eab04d'
@@ -409,7 +410,10 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       ctx.restore();
 
       // 고가독성 구역 명패 (핀 바로 위 배치, 화면 경계 안으로 안전 클램프)
-      const tag = `${isTurf ? '🔥' : ''}${d.shortName}${hereCount ? ` (${hereCount})` : ''}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
+      const countBadge = hereCount || hereNpcCount
+        ? ` (${hereCount ? `👤${hereCount}` : ''}${hereCount && hereNpcCount ? '·' : ''}${hereNpcCount ? `NPC ${hereNpcCount}` : ''})`
+        : '';
+      const tag = `${isTurf ? '🔥' : ''}${d.shortName}${countBadge}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
       const fontSize = Math.max(11, Math.min(14, Math.round(12 * Math.min(1.18, Math.max(0.92, cam.zoom)))));
       ctx.font = `700 ${fontSize}px "Noto Sans KR", sans-serif`;
       const tw = Math.ceil(ctx.measureText(tag).width) + 14;

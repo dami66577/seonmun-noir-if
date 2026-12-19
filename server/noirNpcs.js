@@ -839,10 +839,10 @@ export function buildPublicNpcSnapshot(state) {
       districtId: npc.districtId,
       power: npc.power,
       silver: npc.silver,
+      status: npc.status || 'active',
     };
     if (npc.bounty > 0) o.bounty = npc.bounty;
     if ((npc.composure ?? 100) < 100) o.composure = npc.composure;
-    if (npc.status && npc.status !== 'active') o.status = npc.status;
     if (npc.spyExposed) o.spyExposed = true;
     if (npc.recruitedBy) o.recruited = true;
     if (npc.playerKills > 0) o.playerKills = npc.playerKills;

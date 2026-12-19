@@ -1773,6 +1773,8 @@ function updateHarborPanels() {
 
   const briefEl = tabViewport.querySelector('#harborDistrictBrief');
   const herePlayers = (state.roster || []).filter((u) => u.currentDistrictId === sel.id && u.id !== me?.id);
+  const hereNpcs = (state.noir?.npcs || []).filter((n) => n.districtId === sel.id && (n.status || 'active') === 'active');
+  const nemesisSet = new Set(me?.nemesisNpcIds || []);
   if (briefEl) {
     briefEl.innerHTML = `
       <div class="brief-info">
@@ -1786,13 +1788,30 @@ function updateHarborPanels() {
         ` : '<small class="muted-line">백도도 흑도도 총을 뽑지 않는 중립 4길드 불가침 거리입니다.</small>'}
         ${herePlayers.length ? `
           <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-            <small class="muted-line">이 구역 체류자:</small>
+            <small class="muted-line">이 구역 유저 체류자:</small>
             ${herePlayers.slice(0, 6).map((p) => `
               <span class="flap-item" style="padding:2px 7px">
                 <strong>${esc(p.displayName)}</strong> (${esc(p.sectName)})
                 ${me && isHere && !sel.isSanctuary ? `<button type="button" class="btn-danger-sm" style="padding:1px 6px;font-size:11px;margin-left:4px" data-rob-id="${p.id}">🥊 강탈</button>` : ''}
               </span>
             `).join('')}
+          </div>
+        ` : ''}
+        ${hereNpcs.length ? `
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <small class="muted-line">👥 이 구역 NPC (${hereNpcs.length}명):</small>
+            ${hereNpcs.slice(0, 5).map((n) => {
+              const sMeta = getSect(n.sectId);
+              const isNem = nemesisSet.has(n.id);
+              return `
+                <span class="flap-item" style="padding:3px 7px;${isNem ? 'border-color:var(--seal)' : ''}">
+                  <strong>${isNem ? '🩸 ' : ''}${esc(n.name)}</strong> (${esc(n.role)} · ${esc(sMeta?.name || n.sectId)})
+                  ${me && !me.dead ? `<button type="button" class="btn-danger-sm" style="padding:1px 6px;font-size:11px;margin-left:4px" data-brief-npc-kill="${n.id}">☠️ 처단</button>` : ''}
+                  ${me && !me.dead && !sel.isSanctuary ? `<button type="button" class="btn-amber-sm" style="padding:1px 6px;font-size:11px;margin-left:2px" data-brief-npc-duel="${n.id}">⚔️ 강탈</button>` : ''}
+                </span>
+              `;
+            }).join('')}
+            <button type="button" class="btn-ghost-sm" id="briefOpenNpcDeskBtn" style="padding:3px 8px;font-size:11.5px">🕵️ 전체 100명 보기 ↗</button>
           </div>
         ` : ''}
       </div>
@@ -1821,6 +1840,21 @@ function updateHarborPanels() {
     briefEl.querySelectorAll('[data-rob-id]').forEach((btn) => {
       btn.addEventListener('click', () => openDuelModal(btn.dataset.robId));
     });
+    briefEl.querySelectorAll('[data-brief-npc-kill]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await callRpc('npc.assassinate', { npcId: btn.dataset.briefNpcKill });
+        if (res.ok) noirSfx.gunshot();
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+    briefEl.querySelectorAll('[data-brief-npc-duel]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await callRpc('npc.duel', { npcId: btn.dataset.briefNpcDuel });
+        if (res.ok) noirSfx.gunshot();
+        toast(res.ok ? res.message : res.error, !res.ok);
+      });
+    });
+    briefEl.querySelector('#briefOpenNpcDeskBtn')?.addEventListener('click', () => switchTab('desk'));
     briefEl.querySelector('#briefGoMarketBtn')?.addEventListener('click', () => switchTab('market'));
   }
 
