@@ -720,7 +720,7 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     assert.equal(snap1.noir.npcs.length, 100);
     assert.equal(snap1.noir.npcs[0].isSpy, undefined);
 
-    // NPC 심문 -> 평정심 감소, 포섭, 화끈한 즉결 처단 검증
+    // NPC 심문 -> 평정심 감소, 포섭, 화끈한 즉결 처단 & 조직 현상수배 검증
     const targetNpc = srv.state.noir.npcs.find((x) => x.status === 'active' && x.districtId !== 'hwahu_bakery');
     srv.state.users[r1.userId].season.ap = 12;
     srv.state.users[r1.userId].season.silver = 25000;
@@ -731,21 +731,60 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     const assRes = await c1.call('npc.assassinate', { npcId: targetNpc.id });
     assert.equal(assRes.ok, true);
     assert.equal(targetNpc.status, 'dead');
+    assert.ok(srv.state.users[r1.userId].season.sectWanted[targetNpc.sectId]);
 
-    // 1-2. 생존 NPC가 50명 이하로 떨어지면 즉시 100명으로 자동 충원 검증!
-    let killedSim = 0;
-    for (const x of srv.state.noir.npcs) {
-      if (x.status === 'active' && killedSim < 48) {
-        x.status = 'dead';
-        killedSim += 1;
-      }
+    // 1-2. 같은 조직 NPC 2차 처단 + 빈사 상태에서 조직원 우르르 다굴 → 실제 사망 → 복수귀 환생 → 원수 처단 검증!
+    const secondSameSect = srv.state.noir.npcs.find(
+      (x) => x.status === 'active' && x.sectId === targetNpc.sectId && x.id !== targetNpc.id
+    );
+    assert.ok(secondSameSect);
+    srv.state.users[r1.userId].season.ap = 12;
+    srv.state.users[r1.userId].season.hp = 10; // 빈사 상태로 다굴 맞으면 확정 사망
+    const lethalKill = await c1.call('npc.assassinate', { npcId: secondSameSect.id });
+    assert.equal(lethalKill.ok, true);
+    assert.equal(lethalKill.died, true);
+    assert.ok(srv.state.users[r1.userId].season.dead);
+    assert.ok(srv.state.users[r1.userId].season.nemesisNpcIds.length >= 1);
+
+    // 사망 중 행동 차단 검증
+    const blockedWhileDead = await c1.call('npc.clinic_rest');
+    assert.equal(blockedWhileDead.ok, false);
+
+    // 복수귀 환생 → 체력 100, 제2생, 복수 버프, 수배 초기화, 원수 목록 유지
+    const reincRes = await c1.call('npc.reincarnate');
+    assert.equal(reincRes.ok, true);
+    assert.equal(reincRes.reincarnated, true);
+    assert.equal(srv.state.users[r1.userId].season.dead, null);
+    assert.equal(srv.state.users[r1.userId].season.hp, 100);
+    assert.equal(srv.state.users[r1.userId].season.reincarnations, 1);
+    assert.ok(srv.state.users[r1.userId].season.revengeBuffUntil > Date.now());
+
+    // 원수 NPC 직접 처단 → 피의 복수 완수!
+    const nemesisId = srv.state.users[r1.userId].season.nemesisNpcIds[0];
+    srv.state.users[r1.userId].season.ap = 12;
+    srv.state.users[r1.userId].season.hp = 100;
+    const revKill = await c1.call('npc.assassinate', { npcId: nemesisId });
+    assert.equal(revKill.ok, true);
+    assert.equal(revKill.isNemesis, true);
+    assert.equal(srv.state.users[r1.userId].season.nemesisNpcIds.includes(nemesisId), false);
+
+    // 1-3. 생존 NPC가 5명 이하로 떨어지면 즉시 100명으로 자동 충원 검증! (6명일 땐 유지 → 5명 도달 시 100명 충원)
+    const activeNow = srv.state.noir.npcs.filter((x) => x.status === 'active');
+    for (let i = 0; i < activeNow.length - 6; i++) {
+      activeNow[i].status = 'dead';
     }
+    assert.equal(srv.state.noir.npcs.filter((x) => x.status === 'active').length, 6);
     const triggerNpc = srv.state.noir.npcs.find((x) => x.status === 'active');
     srv.state.users[r1.userId].season.ap = 12;
+    srv.state.users[r1.userId].season.hp = 100;
+    srv.state.users[r1.userId].season.dead = null;
     const refillKill = await c1.call('npc.assassinate', { npcId: triggerNpc.id });
     assert.equal(refillKill.ok, true);
     assert.equal(srv.state.noir.npcs.length, 100);
     assert.equal(srv.state.noir.npcs.filter((x) => x.status === 'active').length, 100);
+    // 후속 테스트를 위해 사망/체력 상태 복구
+    srv.state.users[r1.userId].season.dead = null;
+    srv.state.users[r1.userId].season.hp = 100;
 
     // 2. 세관 검문소 서류 호출 & 판정
     srv.state.users[r1.userId].season.ap = 12;

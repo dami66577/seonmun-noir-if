@@ -89,6 +89,11 @@ import {
 import {
   ensureNpcs,
   refreshNpcsDaily,
+  ensureUserVitalState,
+  isUserDead,
+  maybeTravelSectAmbush,
+  reincarnateUser,
+  clinicPatchUpHp,
   duelNpc,
   assassinateNpc,
   interrogateNpc,
@@ -800,6 +805,9 @@ export function claimDailyMission(state, user, kind) {
 
 export function startTravel(state, user, { districtId }) {
   syncUserAp(user);
+  if (isUserDead(user)) {
+    return { ok: false, error: '☠️ 사망 상태입니다! 먼저 [🔥 복수귀로 환생하기]를 눌러 부활하세요!' };
+  }
   if (user.season.detainedUntil > Date.now()) {
     return { ok: false, error: '세관 유치장에 수감 중입니다. 1시간을 버티거나 보석금을 내고 석방되어야 이동할 수 있습니다.' };
   }
@@ -849,6 +857,17 @@ export function startTravel(state, user, { districtId }) {
     };
   }
 
+  // 조직 현상수배 상태라면 이동 중 골목 포위 다굴 매복 발동 가능!
+  const ambush = maybeTravelSectAmbush(state, user, districtId, { addNews, addSystemChat, pushDm, detainUserOneHour });
+  if (ambush.died) {
+    return {
+      ok: true,
+      died: true,
+      ambush,
+      message: ambush.ambushText,
+    };
+  }
+
   const now = Date.now();
   const durationMs = 15_000;
   const lines = target.travelLines || ['젖은 골목을 걷고 있다. 네온 불빛이 빗물에 번진다.'];
@@ -864,7 +883,10 @@ export function startTravel(state, user, { districtId }) {
   return {
     ok: true,
     travel: s.travel,
-    message: `${target.shortName || target.name}(으)로 이동을 시작했습니다. (약 15초 소요)`,
+    ambush: ambush.triggered ? ambush : undefined,
+    message: ambush.triggered
+      ? `${ambush.ambushText}\n피를 닦으며 ${target.shortName || target.name}(으)로 이동합니다. (약 15초 소요)`
+      : `${target.shortName || target.name}(으)로 이동을 시작했습니다. (약 15초 소요)`,
   };
 }
 
@@ -1605,6 +1627,7 @@ export function useGearItem(state, user, { itemId }) {
   }
 
   if (itemId === 'hwahu_castella') {
+    if (isUserDead(user)) return { ok: false, error: '☠️ 사망 상태입니다! 먼저 [🔥 복수귀로 환생하기]를 눌러 부활하세요!' };
     if (user.season.castellaUsedDay !== state.season.day) {
       user.season.castellaUsedDay = state.season.day;
       user.season.castellaCountToday = 0;
@@ -1612,23 +1635,28 @@ export function useGearItem(state, user, { itemId }) {
     if (user.season.castellaCountToday >= 3) {
       return { ok: false, error: '카스텔라는 하루 최대 3회까지 섭취할 수 있습니다.' };
     }
+    const vs = ensureUserVitalState(user);
     user.season.gear[itemId] -= 1;
     user.season.castellaCountToday += 1;
     user.season.ap = Math.min(GAME_META.maxAp + 4, user.season.ap + 4);
+    vs.hp = Math.min(vs.maxHp, vs.hp + 35);
     const lines = [
-      '화후 특제 카스텔라를 먹었다. 단맛에 피로가 싹 가시는 것 같다… 정말 당분 때문일까? (AP +4)',
-      '흰 가루(?)가 솔솔 뿌려진 카스텔라 한 조각에 눈이 번쩍 뜨인다. …요즘 설탕이 원래 이렇게 독했나? (AP +4)',
-      '입안에서 녹는 수상한 단맛에 기운이 확 돈다. 백율석 사장이 빙긋 웃으며 고개를 끄덕인다. (AP +4)',
+      '화후 특제 카스텔라를 먹었다. 단맛에 피로가 싹 가시는 것 같다… 정말 당분 때문일까? (AP +4 · 체력 +35)',
+      '흰 가루(?)가 솔솔 뿌려진 카스텔라 한 조각에 눈이 번쩍 뜨인다. …요즘 설탕이 원래 이렇게 독했나? (AP +4 · 체력 +35)',
+      '입안에서 녹는 수상한 단맛에 기운이 확 돈다. 백율석 사장이 빙긋 웃으며 고개를 끄덕인다. (AP +4 · 체력 +35)',
     ];
     return { ok: true, message: lines[Math.floor(Math.random() * lines.length)] };
   }
 
   if (itemId === 'baekyak_tonic') {
+    if (isUserDead(user)) return { ok: false, error: '☠️ 사망 상태입니다! 먼저 [🔥 복수귀로 환생하기]를 눌러 부활하세요!' };
+    const vs = ensureUserVitalState(user);
     user.season.gear[itemId] -= 1;
     user.season.hospitalUntil = 0;
     user.season.ap = Math.min(GAME_META.maxAp + 2, user.season.ap + 2);
     user.season.heat = Math.max(0, user.season.heat - 15);
-    return { ok: true, message: '백약 청심탕 복용 완료! 중상 해제 · AP +2 · 세관 주의도 -15' };
+    vs.hp = Math.min(vs.maxHp, vs.hp + 65);
+    return { ok: true, message: `백약 청심탕 복용 완료! 중상 해제 · 체력 ${vs.hp}/${vs.maxHp} · AP +2 · 세관 주의도 -15` };
   }
 
   if (itemId === 'wiretap_report') {
@@ -2241,6 +2269,7 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
   let dms = [];
   if (user) {
     syncUserAp(user);
+    const vs = ensureUserVitalState(user);
     const sect = SECT_MAP[user.season.sectId] || SECTS[0];
     const rank = getRankForFame(user.season.fame || 0);
     me = {
@@ -2251,6 +2280,14 @@ export function buildPersonalSnapshot(state, publicBase, user, isGm = false, sto
       nextApAt: user.season.ap < GAME_META.maxAp
         ? (user.season.lastApAt || Date.now()) + GAME_META.apRegenMinutes * 60 * 1000
         : 0,
+      hp: vs.hp,
+      maxHp: vs.maxHp,
+      dead: vs.dead || null,
+      reincarnations: vs.reincarnations || 0,
+      deathCount: vs.deathCount || 0,
+      revengeBuffUntil: vs.revengeBuffUntil || 0,
+      sectWanted: Object.values(vs.sectWanted || {}),
+      nemesisNpcIds: vs.nemesisNpcIds || [],
       currentDistrictId: user.season.currentDistrictId || 'hwahu_bakery',
       travel: user.season.travel || null,
       detainedUntil: user.season.detainedUntil || 0,
@@ -2473,6 +2510,9 @@ export function buildShareCardData(state, user, rawOpts = null) {
 
 export function handleNoirOp(state, user, op, payload) {
   syncUserAp(user);
+  if (op !== 'npc.reincarnate' && isUserDead(user)) {
+    return { ok: false, error: '☠️ 사망 상태입니다! 먼저 [🔥 복수귀로 환생하기]를 눌러 새 몸으로 부활하세요!' };
+  }
   const helpers = { addNews, addSystemChat, pushDm, detainUserOneHour };
   switch (op) {
     case 'spy.enlist': return enlistAsSpy(state, user);
@@ -2510,6 +2550,8 @@ export function handleNoirOp(state, user, op, payload) {
     case 'npc.assassinate': return assassinateNpc(state, user, payload, helpers);
     case 'npc.interrogate': return interrogateNpc(state, user, payload, helpers);
     case 'npc.recruit_spy': return recruitNpcSpy(state, user, payload, helpers);
+    case 'npc.reincarnate': return reincarnateUser(state, user, helpers);
+    case 'npc.clinic_rest': return clinicPatchUpHp(state, user);
     case 'customs.next': return startCustomsShift(state, user);
     case 'customs.judge': return judgeCustomsVisitor(state, user, payload, helpers);
     case 'radio.tune': return tuneRadioFrequency(state, user, payload);

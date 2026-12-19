@@ -727,7 +727,8 @@ export function createNoirServer(options = {}) {
         const res = startTravel(state, user, payload);
         if (!res.ok) return reply(res);
         storage.scheduleSave();
-        sendStateToOne(ws);
+        if (res.died || res.ambush?.triggered) broadcastState();
+        else sendStateToOne(ws);
         return reply(res);
       }
 
@@ -796,6 +797,8 @@ export function createNoirServer(options = {}) {
         type === 'npc.assassinate' ||
         type === 'npc.interrogate' ||
         type === 'npc.recruit_spy' ||
+        type === 'npc.reincarnate' ||
+        type === 'npc.clinic_rest' ||
         type === 'customs.next' ||
         type === 'customs.judge' ||
         type === 'radio.tune' ||
@@ -819,6 +822,7 @@ export function createNoirServer(options = {}) {
           type === 'pawn.pledge' ||
           type === 'pawn.redeem' ||
           type === 'duel.loadout' ||
+          type === 'npc.clinic_rest' ||
           type === 'customs.next' ||
           type === 'customs.judge' ||
           type === 'radio.tune' ||

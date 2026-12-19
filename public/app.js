@@ -1336,6 +1336,55 @@ function renderJailBannerHtml() {
   if (!me) return '';
   const now = Date.now();
   let html = '';
+
+  // ☠️ 실제 사망 & 복수귀 환생 배너 (사망 시 최상단 고정)
+  if (me.dead) {
+    const nextLife = (me.reincarnations || 0) + 2;
+    const killerList = (me.dead.killerNames || []).join(', ');
+    html += `
+      <div class="jail-banner" style="border:2px solid var(--seal);background:linear-gradient(135deg, color-mix(in srgb, var(--seal) 28%, var(--surface)), color-mix(in srgb, #14080c 92%, var(--surface)))" role="alert">
+        <div>
+          <strong style="color:#ff7b7b;font-size:1.05rem">☠️ [제${me.dead.lifeNumber || 1}생 비명횡사!] ${esc(me.dead.sectName)} 조직원 ${(me.dead.killerNames || []).length}명의 우르르 다굴에 사망했습니다!</strong>
+          <p class="muted-line" style="margin:4px 0 0">
+            가해 원수: <strong>${esc(killerList)}</strong> ·
+            강탈당한 은화: <strong style="color:#ff9494">-${(me.dead.droppedSilver || 0).toLocaleString()}냥</strong>
+            (가해 원수 NPC들의 현상금으로 적립됨 — 환생해서 직접 죽이고 되찾으세요!)
+          </p>
+        </div>
+        <div class="trade-controls">
+          <button type="button" id="reincarnateNowBtn" class="btn-danger-sm" style="padding:10px 16px;font-size:0.95rem">🔥 제${nextLife}생 복수귀로 환생하기 (체력 100% · AP +4)</button>
+        </div>
+      </div>
+    `;
+  } else {
+    const hp = me.hp ?? 100;
+    const maxHp = me.maxHp ?? 100;
+    const wantedList = me.sectWanted || [];
+    const nemesisCount = (me.nemesisNpcIds || []).length;
+    const revengeLeft = (me.revengeBuffUntil || 0) > now ? fmtMMSS(me.revengeBuffUntil - now) : '';
+    if (hp < maxHp || wantedList.length > 0 || nemesisCount > 0 || revengeLeft) {
+      const wantedTags = wantedList
+        .map((w) => `<span class="customs-flag" style="margin-right:4px">🚨 ${esc(w.sectName)} 수배 ×${w.kills}</span>`)
+        .join('');
+      html += `
+        <div class="revenge-banner" style="border-color:${hp <= 35 ? 'var(--seal)' : 'var(--amber)'}">
+          <div>
+            <span>
+              ❤️ 체력 <strong style="color:${hp <= 35 ? '#ff7b7b' : 'var(--jade)'}">${hp}/${maxHp}</strong>
+              ${(me.reincarnations || 0) > 0 ? ` · <strong style="color:var(--amber)">🔥 제${me.reincarnations + 1}생</strong>` : ''}
+              ${revengeLeft ? ` · <strong style="color:#ff9494">복수의 피 ${revengeLeft} (보상 +40% · 다굴피해 -35%)</strong>` : ''}
+            </span>
+            ${wantedTags ? `<div style="margin-top:4px">${wantedTags} <span class="muted-line">(해당 조직 NPC 처단·이동 시 동료들이 우르르 다굴!)</span></div>` : ''}
+          </div>
+          <div class="trade-controls">
+            ${hp < maxHp ? `<button type="button" id="clinicPatchHpBtn" class="btn-amber-sm">🩺 응급 치료 (${me.sectId === 'baekyak' ? '무료' : '250냥'})</button>` : ''}
+            ${nemesisCount > 0 ? `<button type="button" id="goHuntNemesisBtn" class="btn-danger-sm">🩸 내 원수 ${nemesisCount}명 사냥 ↗</button>` : ''}
+          </div>
+        </div>
+      `;
+    }
+  }
+
   if (me.detainedUntil && me.detainedUntil > now) {
     const leftStr = fmtMMSS(me.detainedUntil - now);
     const bail = me.bailAmount || 450;
@@ -1468,6 +1517,17 @@ function renderJailBannerHtml() {
 }
 
 function bindJailBannerEvents() {
+  tabViewport.querySelector('#reincarnateNowBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('npc.reincarnate');
+    if (res.ok) noirSfx.siren();
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#clinicPatchHpBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('npc.clinic_rest');
+    if (res.ok) noirSfx.sip();
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  tabViewport.querySelector('#goHuntNemesisBtn')?.addEventListener('click', () => switchTab('desk'));
   tabViewport.querySelector('#payMyBailBtn')?.addEventListener('click', async () => {
     const res = await callRpc('bail.pay');
     toast(res.ok ? res.message : res.error, !res.ok);

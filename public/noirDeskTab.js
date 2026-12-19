@@ -22,9 +22,17 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
   const npcs = noir.npcs || [];
   const districts = catalog.districts || [];
   const myDistId = me?.currentDistrictId || 'hwahu_bakery';
+  const now = Date.now();
 
+  const nemesisSet = new Set(me?.nemesisNpcIds || []);
+  const wantedSectMap = Object.fromEntries((me?.sectWanted || []).map((w) => [w.sectId, w]));
   const activeNpcCount = npcs.filter((x) => x.status === 'active').length;
+  const activeNemesisCount = npcs.filter((x) => x.status === 'active' && nemesisSet.has(x.id)).length;
+  const wantedNpcCount = npcs.filter((x) => x.status === 'active' && wantedSectMap[x.sectId]).length;
+
   const filteredNpcs = npcs.filter((x) => {
+    if (npcFilterDist === 'nemesis') return nemesisSet.has(x.id) && x.status === 'active';
+    if (npcFilterDist === 'wanted') return Boolean(wantedSectMap[x.sectId]) && x.status === 'active';
     if (npcFilterDist === 'mine') return x.districtId === myDistId;
     if (npcFilterDist === 'bounty') return (x.bounty || 0) > 0 && x.status === 'active';
     if (npcFilterDist === 'all') return true;
@@ -38,45 +46,92 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
   const fronts = noir.frontBusinesses || [];
   const myFronts = me?.fronts || {};
   const myEpithets = me?.epithets || [];
+  const hp = me?.hp ?? 100;
+  const maxHp = me?.maxHp ?? 100;
+  const isDead = Boolean(me?.dead);
+  const nextLife = (me?.reincarnations || 0) + 2;
+  const revengeActive = (me?.revengeBuffUntil || 0) > now;
 
   container.innerHTML = `
+    ${isDead ? `
+      <section class="panel" style="margin-bottom:16px;border:2px solid var(--seal);background:linear-gradient(135deg, color-mix(in srgb, var(--seal) 26%, var(--surface)), color-mix(in srgb, #14080c 92%, var(--surface)))" role="alert">
+        <div class="section-head">
+          <h2 style="color:#ff7b7b">☠️ [제${me.dead.lifeNumber || 1}생 비명횡사!] ${esc(me.dead.sectName)} 다굴에 사망했습니다!</h2>
+          <button type="button" id="deskReincarnateBtn" class="btn-danger-sm" style="padding:10px 16px;font-size:0.96rem">🔥 제${nextLife}생 복수귀로 환생하기</button>
+        </div>
+        <p class="muted-line" style="margin:0">
+          ${esc(me.dead.cause)} · 강탈 은화 <strong style="color:#ff9494">-${(me.dead.droppedSilver || 0).toLocaleString()}냥</strong>이 가해 원수 NPC들의 현상금으로 적립됐습니다!
+          지금 바로 환생하면 <strong>체력 100% + AP +4 + 15분 복수의 피 버프(원수 처단 +40% · 다굴 피해 -35%)</strong>를 받고 원수들을 사냥할 수 있습니다!
+        </p>
+      </section>
+    ` : ''}
+
     ${myEpithets.length ? `
       <div class="intel-callout" style="margin-bottom:14px">
         <strong>🏅 내 해금 별호(칭호):</strong> ${myEpithets.map((e) => `<span class="flap-item" style="margin-right:4px">${esc(e)}</span>`).join('')}
       </div>
     ` : ''}
 
-    <!-- ① 살아있는 항구 100인 NPC 명단 (습격·화끈한 처단·평정심 심문·스파이 포섭) -->
+    <!-- ① 살아있는 항구 100인 NPC 명단 (5명 이하 시 100명 충원 · 조직 현상수배 다굴 · 사망/복수 환생) -->
     <section class="panel" style="margin-bottom:16px;border-top:3px solid var(--seal)">
       <div class="section-head">
-        <h2>👥 항구 암흑가 100인 NPC 명단 (생존 활동 중 ${activeNpcCount}/100명 · 50명 도달 시 100명 자동 충원!)</h2>
+        <h2>👥 항구 암흑가 100인 NPC 명단 (생존 ${activeNpcCount}/100명 · 5명 이하 시 100명 자동 충원!)</h2>
         <div class="trade-controls">
           <select id="npcFilterSelect" style="padding:6px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
             <option value="mine" ${npcFilterDist === 'mine' ? 'selected' : ''}>📍 내 현재 부두 NPC</option>
+            <option value="nemesis" ${npcFilterDist === 'nemesis' ? 'selected' : ''}>🩸 나를 죽인 원수 NPC (${activeNemesisCount}명)</option>
+            <option value="wanted" ${npcFilterDist === 'wanted' ? 'selected' : ''}>🚨 나를 수배 중인 조직원 (${wantedNpcCount}명)</option>
             <option value="bounty" ${npcFilterDist === 'bounty' ? 'selected' : ''}>🎯 현상금 걸린 NPC</option>
             <option value="all" ${npcFilterDist === 'all' ? 'selected' : ''}>🌐 항구 전체 100명 보기</option>
             ${districts.map((d) => `<option value="${d.id}" ${npcFilterDist === d.id ? 'selected' : ''}>⚓ ${esc(d.shortName || d.name)}</option>`).join('')}
           </select>
         </div>
       </div>
+
+      ${me && !isDead ? `
+        <div class="intel-callout" style="margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+          <div style="flex:1;min-width:220px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+              <span>❤️ 내 체력 <strong>${hp}/${maxHp}</strong> ${(me.reincarnations || 0) > 0 ? `· 🔥 제${me.reincarnations + 1}생` : ''} ${revengeActive ? '· <strong style="color:#ff9494">🩸 복수의 피 활성 (+40% 보상 · 다굴 -35%)</strong>' : ''}</span>
+              <span class="muted-line">${hp <= 35 ? '⚠️ 빈사! 다굴 맞으면 사망!' : '5분마다 +10 자연 회복'}</span>
+            </div>
+            <div class="faction-bar"><div class="${hp <= 35 ? 'bar-heuk' : 'bar-baek'}" style="width:${Math.round((hp / Math.max(1, maxHp)) * 100)}%"></div></div>
+            ${(me.sectWanted || []).length ? `
+              <div style="margin-top:6px">
+                ${(me.sectWanted || []).map((w) => `<span class="customs-flag" style="margin-right:4px">🚨 ${esc(w.sectName)} 현상수배 ×${w.kills} (다굴 위험!)</span>`).join('')}
+              </div>
+            ` : '<div class="muted-line" style="margin-top:4px;font-size:0.84rem">현재 나를 현상수배 중인 조직이 없습니다. NPC를 처단하면 해당 조직이 우르르 몰려와 다굴칩니다!</div>'}
+          </div>
+          <div class="trade-controls">
+            ${hp < maxHp ? `<button type="button" id="deskClinicRestBtn" class="btn-amber-sm">🩺 응급 치료 (${me.sectId === 'baekyak' ? '무료' : '250냥'})</button>` : ''}
+            ${activeNemesisCount > 0 ? `<button type="button" id="deskFilterNemesisBtn" class="btn-danger-sm">🩸 원수 ${activeNemesisCount}명 보기</button>` : ''}
+          </div>
+        </div>
+      ` : ''}
+
       <p class="muted-line" style="margin-bottom:10px">
-        부두마다 10명씩 총 <strong>100명</strong>(비밀 이중첩자 포함!)이 상시 활동합니다. 죄책감 없이 화끈하게 즉결 처단(2AP·120냥)하고 전리품·화물·킬스트릭 보너스를 챙기세요! 생존 인원이 <strong>50명 이하</strong>가 되면 새 조직원들이 즉시 100명까지 추가 입항합니다.
+        부두마다 10명씩 총 <strong>100명</strong>이 활동합니다. 한 명을 즉결 처단(2AP·120냥)하면 <strong>그 조직에 현상수배</strong>로 찍혀 동료 NPC들이 우르르 몰려와 다굴칩니다! 체력이 0이 되면 실제로 <strong>사망</strong>하고 빼앗긴 은화가 원수들 현상금에 얹어지며, <strong>🔥 복수귀로 환생</strong>해 복수 버프로 원수들을 찢어놓을 수 있습니다! 생존 NPC가 <strong>5명 이하</strong>가 되면 즉시 100명까지 대규모 충원됩니다.
       </p>
       <div class="grid-cards" style="max-height:480px;overflow-y:auto;padding-right:4px">
         ${filteredNpcs.length ? filteredNpcs.map((npc) => {
           const isDown = npc.status !== 'active';
+          const isNemesis = nemesisSet.has(npc.id);
+          const wantedInfo = wantedSectMap[npc.sectId];
           const statusLabel = npc.status === 'dead' ? '☠️ 처형됨' : npc.status === 'jailed' ? '🚔 수감됨' : npc.status === 'hospital' ? '🏥 입원 중' : '🟢 활동 중';
           const comp = npc.composure ?? 100;
           const compStage = comp <= 25 ? '균열 직전' : comp <= 50 ? '동공지진' : comp <= 75 ? '식은땀' : '평온';
           return `
-            <article class="news-item" style="${isDown ? 'opacity:0.48' : ''}">
+            <article class="news-item" style="${isDown ? 'opacity:0.48' : isNemesis ? 'border:1px solid var(--seal);box-shadow:0 0 0 1px color-mix(in srgb, var(--seal) 40%, transparent)' : ''}">
               <div class="news-item-head" style="margin-bottom:4px">
-                <strong>${esc(npc.name)} · ${esc(npc.role)}</strong>
+                <strong>${isNemesis ? '🩸 ' : ''}${esc(npc.name)} · ${esc(npc.role)}</strong>
                 <span>${statusLabel}</span>
               </div>
               <div class="muted-line" style="margin-bottom:6px">
                 ${esc(npc.sectName)} · 📍 ${esc(npc.districtName)} · 전투력 <strong>${npc.power}</strong> · 은화 <strong class="price-tag">${(npc.silver || 0).toLocaleString()}냥</strong>
+                ${isNemesis ? '<br><span class="customs-flag" style="background:color-mix(in srgb, var(--seal) 32%, transparent)">🩸 나를 죽인 전생의 원수! (처단 시 보상 +40% · 체력 +25)</span>' : ''}
+                ${!isNemesis && wantedInfo && !isDown ? `<br><span class="customs-flag">🚨 나를 현상수배 중인 조직 (${esc(npc.sectName)} ×${wantedInfo.kills})</span>` : ''}
                 ${npc.bounty > 0 ? `<br><span class="customs-flag">🎯 현상금 ${npc.bounty.toLocaleString()}냥</span>` : ''}
+                ${npc.playerKills > 0 ? `<br><span class="muted-line">☠️ 유저 처치 전적 ${npc.playerKills}회</span>` : ''}
                 ${npc.spyExposed ? '<br><span class="customs-flag">⚖️ 밀정 자백 완료!</span>' : ''}
                 ${npc.recruited ? '<br><span class="owner-baek">🕵️ 포섭된 정보원</span>' : ''}
               </div>
@@ -87,11 +142,11 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
                 <div class="faction-bar"><div class="bar-heuk" style="width:${comp}%"></div></div>
               </div>
               <div class="trade-controls">
-                <button type="button" class="btn-danger-sm" data-npc-act="npc.assassinate" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>☠️ 즉결 처단</button>
-                <button type="button" class="btn-amber-sm" data-npc-act="npc.duel" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>⚔️ 강탈</button>
-                <button type="button" class="btn-ghost-sm" data-npc-int="press" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>⚖️ 추궁</button>
-                <button type="button" class="btn-ghost-sm" data-npc-int="present" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>⚡ 이의</button>
-                <button type="button" class="btn-ghost-sm" data-npc-act="npc.recruit_spy" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>🕵️ 포섭</button>
+                <button type="button" class="btn-danger-sm" data-npc-act="npc.assassinate" data-npc-id="${npc.id}" ${!me || isDown || isDead ? 'disabled' : ''}>${isNemesis ? '🩸 원수 처단' : '☠️ 즉결 처단'}</button>
+                <button type="button" class="btn-amber-sm" data-npc-act="npc.duel" data-npc-id="${npc.id}" ${!me || isDown || isDead ? 'disabled' : ''}>⚔️ 강탈</button>
+                <button type="button" class="btn-ghost-sm" data-npc-int="press" data-npc-id="${npc.id}" ${!me || isDown || isDead ? 'disabled' : ''}>⚖️ 추궁</button>
+                <button type="button" class="btn-ghost-sm" data-npc-int="present" data-npc-id="${npc.id}" ${!me || isDown || isDead ? 'disabled' : ''}>⚡ 이의</button>
+                <button type="button" class="btn-ghost-sm" data-npc-act="npc.recruit_spy" data-npc-id="${npc.id}" ${!me || isDown || isDead ? 'disabled' : ''}>🕵️ 포섭</button>
               </div>
             </article>
           `;
@@ -291,6 +346,23 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
   `;
 
   // 이벤트 바인딩
+  container.querySelector('#deskReincarnateBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('npc.reincarnate');
+    if (res.ok) {
+      noirSfx.siren();
+      npcFilterDist = 'nemesis';
+    }
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#deskClinicRestBtn')?.addEventListener('click', async () => {
+    const res = await callRpc('npc.clinic_rest');
+    if (res.ok) noirSfx.sip();
+    toast(res.ok ? res.message : res.error, !res.ok);
+  });
+  container.querySelector('#deskFilterNemesisBtn')?.addEventListener('click', () => {
+    npcFilterDist = 'nemesis';
+    renderNoirDeskTab(container, { state, catalog, callRpc, toast });
+  });
   container.querySelector('#npcFilterSelect')?.addEventListener('change', (e) => {
     npcFilterDist = e.target.value;
     renderNoirDeskTab(container, { state, catalog, callRpc, toast });
