@@ -362,7 +362,7 @@ function initDialogs() {
   // 닫힌 로그인/GM 모달의 password input을 비활성화해 채팅창에 브라우저 비밀번호 팝업이 뜨는 버그 원천 차단
   [authDialog, gmAuthDialog].forEach((dlg) => {
     dlg?.addEventListener('close', () => {
-      dlg.querySelectorAll('input[type="password"]').forEach((inp) => { inp.disabled = true; });
+      dlg.querySelectorAll('input[type="password"], input[name="username"]').forEach((inp) => { inp.disabled = true; });
     });
   });
   if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -568,8 +568,12 @@ function connectWs() {
     try { msg = JSON.parse(ev.data); } catch { return; }
 
     if (msg.type === 'connected') {
+      const prevMe = state?.me || null;
       catalog = msg.catalog;
       state = msg.state;
+      if (!state.me && prevMe && localStorage.getItem(STORAGE_TOKEN_KEY)) {
+        state.me = prevMe;
+      }
       populateSectSelects();
       scheduleRender();
       maybeOpenInviteModal();
@@ -814,7 +818,7 @@ function openAuthModal(mode = 'login') {
   $('#inviteFieldWrap').classList.toggle('hidden', !state?.config?.inviteOnly);
   $('#loginError').classList.add('hidden');
   $('#registerError').classList.add('hidden');
-  authDialog.querySelectorAll('input[type="password"]').forEach((inp) => { inp.disabled = false; });
+  authDialog.querySelectorAll('input[type="password"], input[name="username"]').forEach((inp) => { inp.disabled = false; });
   if (!authDialog.open) authDialog.showModal();
 }
 
@@ -1292,18 +1296,26 @@ function initLiveChatDrawer() {
       renderChatDrawer();
     });
   });
-  $('#liveChatForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.currentTarget;
+  const sendLiveChat = async () => {
+    const inp = $('#liveChatInput');
+    if (!inp) return;
     if (!state?.me) {
       openAuthModal(state?.config?.s1Only ? 'login' : (state?.config?.inviteOnly ? 'register' : 'login'));
       return;
     }
-    const text = new FormData(form).get('text');
+    const text = inp.value.trim();
+    if (!text) return;
     const sendCh = drawerChannel === 'rp' ? drawerRpSub : drawerChannel;
     const res = await callRpc('chat.send', { channel: sendCh, text });
     if (!res.ok) return toast(res.error, true);
-    form?.reset();
+    inp.value = '';
+  };
+  $('#liveChatSendBtn')?.addEventListener('click', sendLiveChat);
+  $('#liveChatInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendLiveChat();
+    }
   });
 }
 
@@ -2509,17 +2521,17 @@ function renderChatTab() {
       <div class="chat-box" id="chatScrollBox"></div>
 
       ${isDm ? `
-        <form id="dmSendForm" class="chat-form" autocomplete="off">
-          <input type="text" name="toUsername" required autocomplete="off" data-1p-ignore="true" data-lpignore="true" placeholder="상대 아이디 (@제외)" style="max-width:170px">
-          <input type="text" name="text" required maxlength="320" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" placeholder="당사자에게만 전달되는 1:1 비밀 밀담 입력">
-          <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>밀담 발송</button>
-        </form>
+        <div id="dmSendForm" class="chat-form" role="group" aria-label="1:1 밀담 입력">
+          <textarea id="dmToInput" rows="1" maxlength="40" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none" placeholder="상대 아이디 (@제외)" style="max-width:170px;flex:0 1 170px"></textarea>
+          <textarea id="dmTextInput" rows="1" maxlength="320" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none" placeholder="당사자에게만 전달되는 1:1 비밀 밀담 입력 (Enter 발송)"></textarea>
+          <button type="button" id="dmSendBtn" class="btn-amber-sm" ${!me ? 'disabled' : ''}>밀담 발송</button>
+        </div>
       ` : chatChannel === 'sys' ? '' : `
-        <form id="chatSendForm" class="chat-form" autocomplete="off">
-          <input type="text" name="text" required maxlength="240" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원…` : '무전 내용 입력 (/주사위 가능)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}>
+        <div id="chatSendForm" class="chat-form" role="group" aria-label="부두 무전 입력">
+          <textarea id="chatTextInput" rows="1" maxlength="240" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" aria-autocomplete="none" placeholder="${me ? (isRp ? `${rpLabelMap[rpSubChannel]} · *지문* 또는 /주사위 지원… (Enter 전송)` : '무전 내용 입력 (/주사위 가능 · Enter 전송)…') : '로그인 후 참여할 수 있습니다.'}" ${!me ? 'disabled' : ''}></textarea>
           <button type="button" id="chatDiceBtn" class="btn-ghost-sm" title="1~100 서버 주사위 굴리기" ${!me ? 'disabled' : ''}>🎲 주사위</button>
-          <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
-        </form>
+          <button type="button" id="chatSendBtn" class="btn-amber-sm" ${!me ? 'disabled' : ''}>전송</button>
+        </div>
       `}
     </div>
   `;
@@ -2555,23 +2567,41 @@ function renderChatTab() {
     if (!res.ok) toast(res.error, true);
   });
 
-  tabViewport.querySelector('#chatSendForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const fd = new FormData(form);
+  const sendTabChat = async () => {
+    const inp = tabViewport.querySelector('#chatTextInput');
+    if (!inp) return;
+    const text = inp.value.trim();
+    if (!text) return;
     const sendCh = chatChannel === 'rp' ? rpSubChannel : chatChannel;
-    const res = await callRpc('chat.send', { channel: sendCh, text: fd.get('text') });
+    const res = await callRpc('chat.send', { channel: sendCh, text });
     if (!res.ok) return toast(res.error, true);
-    form?.reset();
+    inp.value = '';
+  };
+  tabViewport.querySelector('#chatSendBtn')?.addEventListener('click', sendTabChat);
+  tabViewport.querySelector('#chatTextInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendTabChat();
+    }
   });
 
-  tabViewport.querySelector('#dmSendForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const fd = new FormData(form);
-    const res = await callRpc('dm.send', { toUsername: fd.get('toUsername'), text: fd.get('text') });
+  const sendDmMsg = async () => {
+    const toInp = tabViewport.querySelector('#dmToInput');
+    const txtInp = tabViewport.querySelector('#dmTextInput');
+    if (!toInp || !txtInp) return;
+    const toUsername = toInp.value.trim();
+    const text = txtInp.value.trim();
+    if (!toUsername || !text) return toast('상대 아이디와 밀담 내용을 모두 입력해 주세요.', true);
+    const res = await callRpc('dm.send', { toUsername, text });
     toast(res.ok ? res.message : res.error, !res.ok);
-    if (res.ok) form?.reset();
+    if (res.ok) txtInp.value = '';
+  };
+  tabViewport.querySelector('#dmSendBtn')?.addEventListener('click', sendDmMsg);
+  tabViewport.querySelector('#dmTextInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendDmMsg();
+    }
   });
 }
 

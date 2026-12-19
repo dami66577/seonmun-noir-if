@@ -153,10 +153,10 @@
       <button type="button" class="rp-sub-btn" data-drawer-rp="rp_sect">단체RP</button>
     </div>
     <div id="liveChatMessages" class="live-chat-messages"></div>
-    <form id="liveChatForm" class="live-chat-form" autocomplete="off">
-      <input type="text" name="text" required maxlength="240" autocomplete="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" placeholder="유저들과 실시간 대화…">
-      <button type="submit" class="btn-amber-sm">전송</button>
-    </form>
+    <div id="liveChatForm" class="live-chat-form" role="group" aria-label="실시간 채팅 입력">
+      <textarea id="liveChatInput" rows="1" maxlength="240" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" aria-autocomplete="none" placeholder="유저들과 실시간 대화… (Enter 전송)"></textarea>
+      <button type="button" id="liveChatSendBtn" class="btn-amber-sm">전송</button>
+    </div>
   </aside>
 
   <!-- 토스트 알림 -->
@@ -181,7 +181,7 @@
     <form id="loginForm" class="dialog-form">
       <label class="field">
         <span>아이디</span>
-        <input type="text" name="username" required autocomplete="username" placeholder="선문야사 시즌 1 아이디 (한글·영문·숫자)" autofocus>
+        <input type="text" name="username" required autocomplete="username" placeholder="선문야사 시즌 1 아이디 (한글·영문·숫자)" autofocus disabled>
       </label>
       <label class="field">
         <span>비밀번호</span>
@@ -200,7 +200,7 @@
       <div class="field-row">
         <label class="field">
           <span>아이디</span>
-          <input type="text" name="username" required autocomplete="username" placeholder="영문소문자/숫자">
+          <input type="text" name="username" required autocomplete="username" placeholder="영문소문자/숫자" disabled>
         </label>
         <label class="field">
           <span>도호 (활동명)</span>

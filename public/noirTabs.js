@@ -95,7 +95,7 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
         ` : `
           <p class="muted-line" style="margin-bottom:10px">6잔의 특제 밀크티 중 1잔에 극강의 김장 소금물을 섞어 돌려 마십니다. 끝까지 살아남으면 누적 판돈을 독식!</p>
           <form id="startRouletteForm" class="chat-form">
-            <input type="number" name="ante" value="200" min="100" max="1000" step="50" style="max-width:130px" placeholder="판돈 (100~1000냥)">
+            <input type="number" name="ante" value="500" min="100" max="5000" step="100" style="max-width:150px" placeholder="판돈 (100~5,000냥)">
             <button type="submit" class="btn-danger-sm" ${!me ? 'disabled' : ''}>🍵 독배 룰렛 판 열기</button>
           </form>
         `}
@@ -109,7 +109,7 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
           <h2>✉️ 주식판 큰손 협박장 (2AP · 100냥)</h2>
           <span class="muted-line">1,200냥 이상 보유 큰손 저격</span>
         </div>
-        <p class="muted-line" style="margin-bottom:10px">주식판에서 돈 좀 번 큰손에게 은화 12%(200~1,500냥) 입막음 떡값을 요구합니다! 거절 시 흑야판 비리 폭로 + 세관 주의도 +25% + 혈채 발동!</p>
+        <p class="muted-line" style="margin-bottom:10px">주식판에서 돈 좀 번 큰손에게 은화 12%(300~5,000냥) 입막음 떡값을 요구합니다! 거절 시 흑야판 비리 폭로 + 세관 주의도 +25% + 혈채 발동!</p>
         <form id="extortSendForm" class="stack-form">
           <div class="chat-form">
             <select name="targetUserId" style="flex:1;padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px" ${richTargets.length ? '' : 'disabled'}>
@@ -306,7 +306,7 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
                   : '<option value="">대상 없음</option>'}
               </select>
             </label>
-            <label class="field"><span>현상금 (200~20,000냥)</span><input type="number" name="amount" value="300" min="200" max="20000"></label>
+            <label class="field"><span>현상금 (200~50,000냥)</span><input type="number" name="amount" value="500" min="200" max="50000"></label>
           </div>
           <div class="chat-form">
             <input type="text" name="reason" maxlength="44" placeholder="수배 사유 (예: 흰 가루 시세 조작 주범)">

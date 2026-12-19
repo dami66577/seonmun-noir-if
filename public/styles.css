@@ -1327,3 +1327,22 @@ body {
   opacity: 0.48;
   text-decoration: line-through;
 }
+
+.chat-textarea {
+  flex: 1;
+  min-width: min(180px, 100%);
+  min-height: 40px;
+  max-height: 92px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.96rem;
+  line-height: 1.45;
+  resize: none;
+}
+.chat-textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  outline-offset: 0;
+}

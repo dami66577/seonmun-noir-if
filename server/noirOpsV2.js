@@ -169,7 +169,7 @@ export function sendExtortion(state, user, { targetUserId, reason }, helpers) {
   user.season.heat = clamp((user.season.heat || 0) + 8, 0, 100);
   n.extortCooldowns[user.id] = now;
 
-  const demand = clamp(Math.round(target.season.silver * 0.12), 200, 1500);
+  const demand = clamp(Math.round(target.season.silver * 0.12), 300, 5000);
   const cleanReason = cleanText(reason || '낙하가 거래소 비밀 장부 사본 확보 — 입막음 떡값 요구', 56);
   const ext = {
     id: makeId('ext'),
@@ -689,9 +689,9 @@ export function startSaltRoulette(state, user, { ante }, helpers) {
   if (n.roulette) {
     return { ok: false, error: '이미 진행 중인 독배(소금물 밀크티) 룰렛 판이 있습니다. 직접 한 잔 마셔보세요!' };
   }
-  const stake = Math.floor(Number(ante) || 150);
-  if (!Number.isFinite(stake) || stake < 100 || stake > 1000) {
-    return { ok: false, error: '판돈은 100~1,000냥 사이로 설정해 주세요.' };
+  const stake = Math.floor(Number(ante) || 300);
+  if (!Number.isFinite(stake) || stake < 100 || stake > 5000) {
+    return { ok: false, error: '판돈은 100~5,000냥 사이로 설정해 주세요.' };
   }
   if (user.season.silver < stake) {
     return { ok: false, error: `초기 판돈 ${stake.toLocaleString()}냥이 부족합니다.` };

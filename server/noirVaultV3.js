@@ -32,43 +32,43 @@ export const FRONT_BUSINESSES = Object.freeze([
     id: 'pharmacy',
     name: '백약당 뒷골목 약국',
     icon: '💊',
-    buyCost: 600,
-    upgradeCost: 500,
-    dailyPassive: 130,
+    buyCost: 3500,
+    upgradeCost: 6000,
+    dailyPassive: 450,
     heatDrop: 30,
     profitRate: 0.18,
-    bonusDesc: '세탁 시 주의도 -30% · 청심탕 1개 부산물 획득',
+    bonusDesc: '세탁 시 주의도 -30% · 수익 +18% · 청심탕 1개 부산물',
   },
   {
     id: 'restaurant',
     name: '제0부두 심야 국수집',
     icon: '🍜',
-    buyCost: 800,
-    upgradeCost: 650,
-    dailyPassive: 165,
+    buyCost: 5500,
+    upgradeCost: 9000,
+    dailyPassive: 650,
     heatDrop: 25,
     profitRate: 0.26,
-    bonusDesc: '매출 전표 세탁 수익 +26% · 주의도 -25% · 단골 첩보',
+    bonusDesc: '매출 전표 세탁 수익 +26% · 주의도 -25% · 단골 시세 기밀',
   },
   {
     id: 'teahouse',
     name: '낙하가 심야 다방',
     icon: '🍵',
-    buyCost: 1000,
-    upgradeCost: 800,
-    dailyPassive: 205,
+    buyCost: 8500,
+    upgradeCost: 14000,
+    dailyPassive: 900,
     heatDrop: 35,
     profitRate: 0.32,
-    bonusDesc: 'VIP 접대 세탁 수익 +32% · 주의도 -35% · 명성 +25',
+    bonusDesc: 'VIP 접대 세탁 수익 +32% · 주의도 -35% · 명성 +35',
   },
 ]);
 export const FRONT_MAP = Object.freeze(Object.fromEntries(FRONT_BUSINESSES.map((b) => [b.id, b])));
 
 export const HARBOR_CORPS = Object.freeze([
-  { id: 'hanbing_logi', name: '한빙보세물류', commodityId: 'white_sugar', baseSharePrice: 110, dividendPool: 420, desc: '제0부두 백당·원당 하역 독점 상회' },
-  { id: 'nakha_sec', name: '낙하증권신탁', commodityId: 'secret_ledger', baseSharePrice: 130, dividendPool: 480, desc: '낙하가 호가판·비밀장부 금융 상회' },
-  { id: 'hwahu_conf', name: '화후양과자그룹', commodityId: 'milk_tea_set', baseSharePrice: 120, dividendPool: 450, desc: '각설탕·특제 밀크티 납품 명가' },
-  { id: 'baekyak_pharma', name: '백약제약상사', commodityId: 'black_tea', baseSharePrice: 105, dividendPool: 400, desc: '기문 홍차·청심탕 약재 유통 상회' },
+  { id: 'hanbing_logi', name: '한빙보세물류', commodityId: 'white_sugar', baseSharePrice: 420, dividendPool: 2200, desc: '제0부두 백당·원당 하역 독점 상회' },
+  { id: 'nakha_sec', name: '낙하증권신탁', commodityId: 'secret_ledger', baseSharePrice: 520, dividendPool: 2800, desc: '낙하가 호가판·비밀장부 금융 상회' },
+  { id: 'hwahu_conf', name: '화후양과자그룹', commodityId: 'milk_tea_set', baseSharePrice: 460, dividendPool: 2500, desc: '각설탕·특제 밀크티 납품 명가' },
+  { id: 'baekyak_pharma', name: '백약제약상사', commodityId: 'black_tea', baseSharePrice: 380, dividendPool: 2000, desc: '기문 홍차·청심탕 약재 유통 상회' },
 ]);
 export const CORP_MAP = Object.freeze(Object.fromEntries(HARBOR_CORPS.map((c) => [c.id, c])));
 
@@ -604,9 +604,9 @@ export function launderViaFront(state, user, { frontId, amount }, helpers) {
   if (lv < 1) return { ok: false, error: `먼저 ${meta.name}을(를) 인수해야 세탁 창구로 쓸 수 있습니다.` };
   if (user.season.ap < 1) return { ok: false, error: '자금 세탁에는 행동력(AP) 1이 필요합니다.' };
 
-  const amt = Math.floor(Number(amount) || 300);
-  if (!Number.isFinite(amt) || amt < 100 || amt > 1500) {
-    return { ok: false, error: '세탁 원금은 100~1,500냥 사이로 입력해 주세요.' };
+  const amt = Math.floor(Number(amount) || 1000);
+  if (!Number.isFinite(amt) || amt < 500 || amt > 15000) {
+    return { ok: false, error: '세탁 원금은 500~15,000냥 사이로 입력해 주세요.' };
   }
   if (user.season.silver < amt) {
     return { ok: false, error: `세탁할 자금 ${amt.toLocaleString()}냥이 부족합니다.` };
@@ -670,9 +670,9 @@ export function playPrisonersDilemma(state, user, { stake, choice }, helpers) {
   if (user.season.detainedUntil > now || user.season.hospitalUntil > now) {
     return { ok: false, error: '수감 또는 입원 중에는 밀실 심리전에 참여할 수 없습니다.' };
   }
-  const bet = Math.floor(Number(stake) || 200);
-  if (!Number.isFinite(bet) || bet < 100 || bet > 1000) {
-    return { ok: false, error: '판돈은 100~1,000냥 사이로 설정해 주세요.' };
+  const bet = Math.floor(Number(stake) || 300);
+  if (!Number.isFinite(bet) || bet < 100 || bet > 5000) {
+    return { ok: false, error: '판돈은 100~5,000냥 사이로 설정해 주세요.' };
   }
   if (user.season.silver < bet) return { ok: false, error: `판돈 ${bet.toLocaleString()}냥이 부족합니다.` };
   if (user.season.ap < 1) return { ok: false, error: '심리전 참여에는 AP 1이 필요합니다.' };
@@ -803,7 +803,7 @@ export function getCorpSharePrice(state, corpId) {
   const item = COMMODITY_MAP[corp.commodityId];
   const curP = state.market?.prices?.[corp.commodityId] || item?.basePrice || 200;
   const baseP = item?.basePrice || 200;
-  return clamp(Math.round(corp.baseSharePrice * (curP / baseP)), 60, 450);
+  return clamp(Math.round(corp.baseSharePrice * (curP / baseP)), 180, 1800);
 }
 
 export function tradeCorpShare(state, user, { corpId, action, shares }, helpers) {

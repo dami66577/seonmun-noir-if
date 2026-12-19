@@ -354,8 +354,8 @@ export function signCoup(state, user, helpers) {
 export function postBounty(state, poster, { targetUserId, amount, reason }, helpers) {
   const n = ensureNoirState(state);
   const reward = Math.floor(Number(amount));
-  if (!Number.isFinite(reward) || reward < 200 || reward > 20000) {
-    return { ok: false, error: '현상금은 200 ~ 20,000냥 사이로 걸어 주세요.' };
+  if (!Number.isFinite(reward) || reward < 200 || reward > 50000) {
+    return { ok: false, error: '현상금은 200 ~ 50,000냥 사이로 걸어 주세요.' };
   }
   const target = state.users[targetUserId];
   if (!target || target.banned || target.id === poster.id) {

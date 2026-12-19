@@ -46,30 +46,30 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
       </div>
     ` : ''}
 
-    <!-- ① 살아있는 항구 50인 NPC 명단 (습격·살수막 암살·평정심 심문·스파이 포섭) -->
+    <!-- ① 살아있는 항구 100인 NPC 명단 (습격·화끈한 처단·평정심 심문·스파이 포섭) -->
     <section class="panel" style="margin-bottom:16px;border-top:3px solid var(--seal)">
       <div class="section-head">
-        <h2>👥 항구 암흑가 50인 NPC 명단 (활동 중 ${activeNpcCount}/50명)</h2>
+        <h2>👥 항구 암흑가 100인 NPC 명단 (생존 활동 중 ${activeNpcCount}/100명 · 50명 도달 시 100명 자동 충원!)</h2>
         <div class="trade-controls">
           <select id="npcFilterSelect" style="padding:6px 10px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
             <option value="mine" ${npcFilterDist === 'mine' ? 'selected' : ''}>📍 내 현재 부두 NPC</option>
             <option value="bounty" ${npcFilterDist === 'bounty' ? 'selected' : ''}>🎯 현상금 걸린 NPC</option>
-            <option value="all" ${npcFilterDist === 'all' ? 'selected' : ''}>🌐 항구 전체 50명 보기</option>
+            <option value="all" ${npcFilterDist === 'all' ? 'selected' : ''}>🌐 항구 전체 100명 보기</option>
             ${districts.map((d) => `<option value="${d.id}" ${npcFilterDist === d.id ? 'selected' : ''}>⚓ ${esc(d.shortName || d.name)}</option>`).join('')}
           </select>
         </div>
       </div>
       <p class="muted-line" style="margin-bottom:10px">
-        부두마다 살아 움직이는 50명의 인물 중 <strong>8명은 숨은 이중첩자(밀정)</strong>입니다! 비무 강탈·살수막 처단·평정심 균열 심문·스파이 포섭으로 진짜 느와르 판을 뒤흔드세요.
+        부두마다 10명씩 총 <strong>100명</strong>(비밀 이중첩자 포함!)이 상시 활동합니다. 죄책감 없이 화끈하게 즉결 처단(2AP·120냥)하고 전리품·화물·킬스트릭 보너스를 챙기세요! 생존 인원이 <strong>50명 이하</strong>가 되면 새 조직원들이 즉시 100명까지 추가 입항합니다.
       </p>
-      <div class="grid-cards" style="max-height:460px;overflow-y:auto;padding-right:4px">
+      <div class="grid-cards" style="max-height:480px;overflow-y:auto;padding-right:4px">
         ${filteredNpcs.length ? filteredNpcs.map((npc) => {
           const isDown = npc.status !== 'active';
-          const statusLabel = npc.status === 'dead' ? '☠️ 처단됨' : npc.status === 'jailed' ? '🚔 수감됨' : npc.status === 'hospital' ? '🏥 입원 중' : '🟢 활동 중';
+          const statusLabel = npc.status === 'dead' ? '☠️ 처형됨' : npc.status === 'jailed' ? '🚔 수감됨' : npc.status === 'hospital' ? '🏥 입원 중' : '🟢 활동 중';
           const comp = npc.composure ?? 100;
           const compStage = comp <= 25 ? '균열 직전' : comp <= 50 ? '동공지진' : comp <= 75 ? '식은땀' : '평온';
           return `
-            <article class="news-item" style="${isDown ? 'opacity:0.55' : ''}">
+            <article class="news-item" style="${isDown ? 'opacity:0.48' : ''}">
               <div class="news-item-head" style="margin-bottom:4px">
                 <strong>${esc(npc.name)} · ${esc(npc.role)}</strong>
                 <span>${statusLabel}</span>
@@ -87,15 +87,15 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
                 <div class="faction-bar"><div class="bar-heuk" style="width:${comp}%"></div></div>
               </div>
               <div class="trade-controls">
+                <button type="button" class="btn-danger-sm" data-npc-act="npc.assassinate" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>☠️ 즉결 처단</button>
                 <button type="button" class="btn-amber-sm" data-npc-act="npc.duel" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>⚔️ 강탈</button>
-                <button type="button" class="btn-danger-sm" data-npc-act="npc.assassinate" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>☠️ 처단</button>
                 <button type="button" class="btn-ghost-sm" data-npc-int="press" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>⚖️ 추궁</button>
                 <button type="button" class="btn-ghost-sm" data-npc-int="present" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>⚡ 이의</button>
                 <button type="button" class="btn-ghost-sm" data-npc-act="npc.recruit_spy" data-npc-id="${npc.id}" ${!me || isDown ? 'disabled' : ''}>🕵️ 포섭</button>
               </div>
             </article>
           `;
-        }).join('') : '<p class="muted-line">선택한 조건에 해당하는 NPC가 없습니다. 위 필터에서 "항구 전체 50명 보기"를 선택해 보세요!</p>'}
+        }).join('') : '<p class="muted-line">선택한 조건에 해당하는 NPC가 없습니다. 위 필터에서 "항구 전체 100명 보기"를 선택해 보세요!</p>'}
       </div>
     </section>
 
@@ -103,7 +103,7 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
     <section class="panel" style="margin-bottom:16px;border-top:3px solid var(--jade)">
       <div class="section-head">
         <h2>💊🍜 위장 업소 자금 세탁 (약국 · 국수집 · 심야 다방)</h2>
-        <span class="muted-line">보유 시 매일 자정 패시브 수익 + 검은돈 합법 세탁</span>
+        <span class="muted-line">큰손 자금 세탁 (500~15,000냥) + 매일 자정 수익</span>
       </div>
       <div class="grid-cards" style="margin-bottom:12px">
         ${fronts.map((fb) => {
@@ -117,8 +117,8 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
               </div>
               <p class="muted-line" style="margin:0 0 8px">${esc(fb.bonusDesc)}<br>매일 자정 수익: <strong>${(Math.max(1, lv) * fb.dailyPassive).toLocaleString()}냥</strong></p>
               <div class="trade-controls">
-                ${lv < 3 ? `<button type="button" class="btn-amber-sm" data-front-buy="${fb.id}" ${!me ? 'disabled' : ''}>${lv === 0 ? `인수 (${nextCost}냥)` : `Lv.${lv + 1} 확장 (${nextCost}냥)`}</button>` : '<span class="muted-line">MAX Lv.3</span>'}
-                ${lv > 0 ? `<button type="button" class="btn-ghost-sm" data-front-launder="${fb.id}" ${!me ? 'disabled' : ''}>🧼 500냥 세탁 (1AP)</button>` : ''}
+                ${lv < 3 ? `<button type="button" class="btn-amber-sm" data-front-buy="${fb.id}" ${!me ? 'disabled' : ''}>${lv === 0 ? `인수 (${nextCost.toLocaleString()}냥)` : `Lv.${lv + 1} 확장 (${nextCost.toLocaleString()}냥)`}</button>` : '<span class="muted-line">MAX Lv.3</span>'}
+                ${lv > 0 ? `<button type="button" class="btn-ghost-sm" data-front-launder="${fb.id}" ${!me ? 'disabled' : ''}>🧼 2,000냥 세탁 (1AP)</button>` : ''}
               </div>
             </div>
           `;
@@ -129,7 +129,7 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
           <select name="frontId" style="padding:8px;border:1px solid var(--border);background:var(--surface-2);border-radius:6px">
             ${fronts.filter((f) => (myFronts[f.id] || 0) > 0).map((f) => `<option value="${f.id}">${f.icon} ${esc(f.name)} (Lv.${myFronts[f.id]})</option>`).join('')}
           </select>
-          <input type="number" name="amount" value="600" min="100" max="1500" step="100" style="max-width:140px" placeholder="세탁 원금">
+          <input type="number" name="amount" value="3000" min="500" max="15000" step="500" style="max-width:160px" placeholder="세탁 원금 (500~15,000)">
           <button type="submit" class="btn-amber-sm" ${!me ? 'disabled' : ''}>🧼 자금 세탁 실행 (1AP)</button>
         </form>
       ` : ''}
@@ -261,9 +261,9 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
           <h2>🎲 밀실 죄수의 딜레마 심리전 (1AP)</h2>
           <span class="muted-line">협력 +35% · 단독 배신 +110%!</span>
         </div>
-        <p class="muted-line" style="margin-bottom:10px">뒷골목 경쟁자와 판돈을 걸고 동시에 카드를 깝니다. 둘 다 협력이면 +35%, 나만 배신이면 +110% 독식, 나만 속으면 전액 몰수!</p>
+        <p class="muted-line" style="margin-bottom:10px">뒷골목 경쟁자와 판돈(100~5,000냥)을 걸고 동시에 카드를 깝니다. 둘 다 협력이면 +35%, 나만 배신이면 +110% 독식, 나만 속으면 전액 몰수!</p>
         <form id="dilemmaForm" class="chat-form">
-          <input type="number" name="stake" value="250" min="100" max="1000" step="50" style="max-width:130px" placeholder="판돈">
+          <input type="number" name="stake" value="500" min="100" max="5000" step="100" style="max-width:150px" placeholder="판돈 (100~5,000)">
           <button type="submit" name="choice" value="cooperate" class="btn-amber-sm" ${!me ? 'disabled' : ''}>🤝 협력 선택</button>
           <button type="submit" name="choice" value="betray" class="btn-danger-sm" ${!me ? 'disabled' : ''}>🔪 배신 선택</button>
         </form>
@@ -303,7 +303,7 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
   });
   container.querySelectorAll('[data-front-launder]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const res = await callRpc('front.launder', { frontId: btn.dataset.frontLaunder, amount: 500 });
+      const res = await callRpc('front.launder', { frontId: btn.dataset.frontLaunder, amount: 2000 });
       if (res.ok) noirSfx.coin();
       toast(res.ok ? res.message : res.error, !res.ok);
     });

@@ -714,16 +714,16 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     const r1 = await c1.call('auth.register', { username: 'v3_master', displayName: '흑야지배자', password: 'password123', sectId: 'hwayang' });
     assert.equal(r1.ok, true);
 
-    // 1. 50인 NPC 존재 및 isSpy 비공개 검증
-    assert.equal(srv.state.noir.npcs.length, 50);
+    // 1. 100인 NPC 존재 및 isSpy 비공개 검증
+    assert.equal(srv.state.noir.npcs.length, 100);
     const snap1 = [...c1.inbox].reverse().find((m) => m.type === 'state')?.state || c1.initPacket.state;
-    assert.equal(snap1.noir.npcs.length, 50);
+    assert.equal(snap1.noir.npcs.length, 100);
     assert.equal(snap1.noir.npcs[0].isSpy, undefined);
 
-    // NPC 심문 -> 평정심 감소 및 자백, NPC 습격/암살/포섭 검증
+    // NPC 심문 -> 평정심 감소, 포섭, 화끈한 즉결 처단 검증
     const targetNpc = srv.state.noir.npcs.find((x) => x.status === 'active' && x.districtId !== 'hwahu_bakery');
     srv.state.users[r1.userId].season.ap = 12;
-    srv.state.users[r1.userId].season.silver = 5000;
+    srv.state.users[r1.userId].season.silver = 25000;
     const intRes = await c1.call('npc.interrogate', { npcId: targetNpc.id, tactic: 'present' });
     assert.equal(intRes.ok, true);
     const recRes = await c1.call('npc.recruit_spy', { npcId: targetNpc.id });
@@ -731,6 +731,21 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     const assRes = await c1.call('npc.assassinate', { npcId: targetNpc.id });
     assert.equal(assRes.ok, true);
     assert.equal(targetNpc.status, 'dead');
+
+    // 1-2. 생존 NPC가 50명 이하로 떨어지면 즉시 100명으로 자동 충원 검증!
+    let killedSim = 0;
+    for (const x of srv.state.noir.npcs) {
+      if (x.status === 'active' && killedSim < 48) {
+        x.status = 'dead';
+        killedSim += 1;
+      }
+    }
+    const triggerNpc = srv.state.noir.npcs.find((x) => x.status === 'active');
+    srv.state.users[r1.userId].season.ap = 12;
+    const refillKill = await c1.call('npc.assassinate', { npcId: triggerNpc.id });
+    assert.equal(refillKill.ok, true);
+    assert.equal(srv.state.noir.npcs.length, 100);
+    assert.equal(srv.state.noir.npcs.filter((x) => x.status === 'active').length, 100);
 
     // 2. 세관 검문소 서류 호출 & 판정
     srv.state.users[r1.userId].season.ap = 12;
@@ -764,24 +779,24 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     assert.equal(fxRes.ok, true);
     assert.equal(fxRes.doubleCross, true);
 
-    // 7. 위장 업소(약국 · 국수집) 인수 및 자금 세탁
-    srv.state.users[r1.userId].season.silver = 5000;
+    // 7. 위장 업소(약국 3500냥 · 국수집 5500냥) 인수 및 고액 자금 세탁
+    srv.state.users[r1.userId].season.silver = 25000;
     srv.state.users[r1.userId].season.ap = 12;
     srv.state.users[r1.userId].season.heat = 40;
     const buyPharm = await c1.call('front.buy', { frontId: 'pharmacy' });
     assert.equal(buyPharm.ok, true);
     const buyRest = await c1.call('front.buy', { frontId: 'restaurant' });
     assert.equal(buyRest.ok, true);
-    const launderRes = await c1.call('front.launder', { frontId: 'pharmacy', amount: 500 });
+    const launderRes = await c1.call('front.launder', { frontId: 'pharmacy', amount: 3000 });
     assert.equal(launderRes.ok, true);
     assert.ok(srv.state.users[r1.userId].season.heat < 40);
 
-    // 8. 죄수의 딜레마 심리전
-    const dilRes = await c1.call('dilemma.play', { stake: 200, choice: 'betray' });
+    // 8. 죄수의 딜레마 심리전 (고액 판돈)
+    const dilRes = await c1.call('dilemma.play', { stake: 1500, choice: 'betray' });
     assert.equal(dilRes.ok, true);
 
     // 9. 공매도(숏) 진입/청산 & 상회 지분 매입
-    srv.state.users[r1.userId].season.silver = 10000;
+    srv.state.users[r1.userId].season.silver = 30000;
     const shOpen = await c1.call('short.open', { commodityId: 'white_sugar', qty: 2 });
     assert.equal(shOpen.ok, true);
     const shClose = await c1.call('short.close', { positionId: shOpen.position.id });
@@ -791,7 +806,7 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     assert.equal(corpBuy.ok, true);
     assert.equal(srv.state.noir.corpHoldings.hanbing_logi[r1.userId], 10);
 
-    // 10. GM 시즌 1 리부트 초기화 (계정 보존 + 시즌1 1일차 + 50인 NPC 리셋)
+    // 10. GM 시즌 1 리부트 초기화 (계정 보존 + 시즌1 1일차 + 100인 NPC 리셋)
     const gmAuth = await c1.call('gm.auth', { adminKey: 'test-admin' });
     assert.equal(gmAuth.ok, true);
     srv.state.season.day = 9;
@@ -801,7 +816,7 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     assert.equal(srv.state.season.day, 1);
     assert.ok(srv.state.users[r1.userId]); // 계정 보존 확인!
     assert.equal(srv.state.users[r1.userId].season.silver, 600);
-    assert.equal(srv.state.noir.npcs.length, 50);
+    assert.equal(srv.state.noir.npcs.length, 100);
 
     c1.ws.close();
   } finally {
