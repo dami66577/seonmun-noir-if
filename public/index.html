@@ -63,6 +63,7 @@
         <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
         <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
         <button type="button" id="bagBtn" class="btn-ghost-sm hidden" title="내 소지품·밀수 가방">🎒 가방</button>
+        <button type="button" id="patchNoteBtn" class="btn-ghost-sm" title="최신 업데이트 패치노트">📜 패치노트</button>
         <button type="button" id="guideBtn" class="btn-ghost-sm" title="게임 방법·튜토리얼">❓ 가이드</button>
         <button type="button" id="ticketBtn" class="btn-ghost-sm" title="건의·버그·신고함">📮 건의·신고</button>
         <button type="button" id="gmOpenBtn" class="gm-pill hidden" title="운영 관제센터">
@@ -340,6 +341,65 @@
       <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
     </div>
     <div id="bagDialogBody" class="stack-form"></div>
+  </dialog>
+
+  <!-- 9. 최신 대격변 패치노트 모달 -->
+  <dialog id="patchNoteDialog" class="dialog-wide" closedby="any" aria-labelledby="patchNoteTitle">
+    <div class="dialog-head">
+      <h1 id="patchNoteTitle">📜 《선문야사: 흑야 IF》 느와르 대격변 패치노트</h1>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+    </div>
+    <div id="patchNoteBody" class="stack-form" style="max-height:74dvh;overflow-y:auto;padding-right:4px">
+      <div class="pixel-scene-banner is-wide" style="margin-bottom:4px">
+        <img src="/assets/pixel/harbor_master_640x360.png" alt="선문항구 고퀄리티 도트 지도" loading="lazy">
+        <span class="pixel-scene-caption">V6.2 고퀄리티 2:1 아이소메트릭 선문항구 도트 마스터 전면 적용!</span>
+      </div>
+
+      <div class="gm-card">
+        <h3 style="margin:0 0 6px;color:var(--amber)">🎨 1. 고퀄리티 도트 아트 전면 대개편</h3>
+        <ul class="guide-list">
+          <li><strong>메인 항구 지도 전면 교체</strong>: 2:1 아이소메트릭 고퀄리티 도트 마스터(<code>640×360</code>) 적용! 중앙 한빙보세창고·북측 중립 성지(화후 양과자점 &amp; 백약의원)·서측 백도 아케이드·동측 흑도 밀수창고·남동 유명골목/낙하가 10개 랜드마크를 직접 클릭해 이동합니다.</li>
+          <li><strong>🌙 흑야 조명 ↔ ☀️ 도트 원화 전환</strong>: 서치라이트·창문/홍등 점등·빗줄기 조명과 선명한 도트 원화를 버튼 하나로 오갑니다.</li>
+          <li><strong>거점 도트 일러스트 3종 &amp; 1:1 아이템 아이콘 12종</strong>: 세관 검문소·심야 밀실 주점·유명골목 위장업소(약국·국수집·다방) 도트 씬과 밀수 화물 8종·위장업소 3종·단파 라디오 도트 아이콘을 주식판·가방·암흑 공작소에 전면 배치했습니다.</li>
+        </ul>
+      </div>
+
+      <div class="gm-card">
+        <h3 style="margin:0 0 6px;color:var(--seal)">☠️ 2. 암흑가 100인 NPC · 조직 현상수배 다굴 · 실제 사망 &amp; 복수귀 환생</h3>
+        <ul class="guide-list">
+          <li><strong>살아있는 항구 NPC 100명 상시 활동</strong>: 10개 부두에 각 10명씩 총 100명(이중첩자 포함)! <strong>즉결 처단</strong>·비무 강탈·평정심 심문·스파이 포섭이 가능하며, 생존 NPC가 <strong>5명 이하</strong>로 줄어들면 신규 조직원들이 100명 정원까지 대거 입항합니다.</li>
+          <li><strong>조직 현상수배 &amp; 동료 NPC 우르르 다굴</strong>: NPC를 치거나 죽이면 그 조직에 <strong>현상수배</strong>로 찍혀, 동료 NPC 2~6명이 우르르 몰려와 포위 다굴(체력 HP 감소)을 퍼붓습니다! 이동 중에도 골목 매복이 터질 수 있습니다.</li>
+          <li><strong>유저 실제 사망 &amp; 🔥 복수귀 환생</strong>: 체력이 0이 되면 실제로 <strong>사망</strong>하고, 빼앗긴 은화(14%, 최대 3,500냥)가 나를 때려죽인 가해 NPC들의 현상금으로 얹어집니다! 즉시 <strong>[🔥 제N생 복수귀로 환생]</strong>하면 체력 100% + AP +4 + <strong>15분 복수의 피 버프(원수 처단 보상 +40% · 다굴 피해 -35%)</strong>를 받고 <strong>[🩸 나를 죽인 원수]</strong> 필터에서 가해자들을 직접 찢어놓을 수 있습니다!</li>
+          <li><strong>체력 관리</strong>: 5분마다 +10 자연 회복, 백약의원 응급 치료(250냥 / 백약곡 무료), 화후 카스텔라(+35 HP), 백약 청심탕(+65 HP).</li>
+        </ul>
+      </div>
+
+      <div class="gm-card">
+        <h3 style="margin:0 0 6px;color:var(--jade)">🕵️ 3. 신규 탭 「🕵️ 암흑 공작」 &amp; 큰손 경제 확장</h3>
+        <ul class="guide-list">
+          <li><strong>위장 업소 자금 세탁 (약국 · 심야 국수집 · 낙하가 다방)</strong>: 업소를 인수·확장(Lv.1~3, 3,500~8,500냥)해 매일 자정 수익을 챙기고, 회당 500~15,000냥 고액 자금 세탁 + 전용 별호를 해금합니다.</li>
+          <li><strong>제0부두 세관 검문소 &amp; 심야 FM 도청 튜너</strong>: 입항객 서류(관인·만료일·중량) 모순 적발·구금·뒷돈 수령, 88~108 MHz 암호 주파수 해독.</li>
+          <li><strong>심야 밀실 주점 바텐딩 &amp; 5×5 세관 금고 해독</strong>: 손님 취향 맞춤 칵테일/밀크티 서빙으로 밀정 단서 획득, 5×5 한자 격자 퍼즐로 세관 금고 털기.</li>
+          <li><strong>픽서 의뢰 · 표국 호송 이중배신 &amp; 죄수의 딜레마</strong>: 정직 완수 vs 보수 ×1.95 의뢰인 배신, 최대 5,000냥 심리전 배팅.</li>
+          <li><strong>공매도(마진콜) &amp; 4대 상회 지분 51% 경영권</strong>: 시세 폭락에 베팅하는 공매도와 상회 지분 51% 독점 배당(1.5배).</li>
+          <li><strong>느와르 암투 2탄</strong>: 협박장, 보호비 금고, 탈옥·호송차 습격·면회, 밀실 청부 의뢰, 작전세력 시세조작, 소금 밀크티 독배 룰렛(최대 5,000냥), 현상금 상한 50,000냥, 심야 통금, 컷인 알림 &amp; 효과음.</li>
+        </ul>
+      </div>
+
+      <div class="gm-card">
+        <h3 style="margin:0 0 6px">⚙️ 4. 편의성 · 가독성 · 운영 개선</h3>
+        <ul class="guide-list">
+          <li><strong>매일 한국시간(KST) 00:00 자정 고정 일차 정산</strong>: 서버 재배포·재시작과 무관하게 매일 밤 12시에 정확히 날짜가 바뀝니다.</li>
+          <li><strong>창 너비 유동 반응형 &amp; 노안 친화 글자 크기 토글</strong>: 화면을 늘이고 줄이는 대로 깔끔하게 따라오며, 상단 <strong><code>가 / 가+ / 가++</code></strong> 버튼으로 글자 크기를 3단계로 키울 수 있습니다.</li>
+          <li><strong>채팅·밀담 로그인 팝업 원천 제거</strong>: 비-폼 <code>textarea</code> 입력창 개편으로 채팅 칠 때마다 브라우저 비밀번호/로그인 팝업이 뜨던 문제를 완전히 해결했습니다.</li>
+          <li><strong>초경량 서버 최적화</strong>: 7일 도트 이미지 캐싱, NPC 패킷 60% 압축, 브로드캐스트 병합, 비동기 저장으로 더욱 쾌적해졌습니다.</li>
+        </ul>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" id="patchNoteConfirmBtn" class="btn-amber">확인 · 제0부두로 입장!</button>
+      </div>
+    </div>
   </dialog>
 
   <script type="module" src="/app.js"></script>

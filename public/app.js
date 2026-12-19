@@ -23,6 +23,7 @@ const STORAGE_TOKEN_KEY = 'seonmun_noir_token';
 const STORAGE_GM_KEY = 'seonmun_noir_gm_key';
 const STORAGE_WORK_KEY = 'seonmun_noir_work_mode';
 const STORAGE_GUIDE_SEEN_KEY = 'seonmun_noir_guide_seen_v1';
+const STORAGE_PATCH_SEEN_KEY = 'seonmun_noir_patch_seen_v4_pixel_vendetta';
 let lastSeenKillFeedId = null;
 let noirCutinTimer = null;
 
@@ -64,6 +65,7 @@ const shareCardDialog = $('#shareCardDialog');
 const duelDialog = $('#duelDialog');
 const guideDialog = $('#guideDialog');
 const bagDialog = $('#bagDialog');
+const patchNoteDialog = $('#patchNoteDialog');
 
 function esc(str) {
   return String(str ?? '')
@@ -352,9 +354,28 @@ function openBagModal() {
 
 function maybeShowFirstGuide() {
   if (!state?.me) return;
-  if (localStorage.getItem(STORAGE_GUIDE_SEEN_KEY) === '1') return;
-  localStorage.setItem(STORAGE_GUIDE_SEEN_KEY, '1');
-  openGuideModal(0);
+  if (localStorage.getItem(STORAGE_GUIDE_SEEN_KEY) !== '1') {
+    localStorage.setItem(STORAGE_GUIDE_SEEN_KEY, '1');
+    openGuideModal(0);
+    return;
+  }
+  maybeShowPatchNotes();
+}
+
+function openPatchNoteModal() {
+  if (!patchNoteDialog) return;
+  try { localStorage.setItem(STORAGE_PATCH_SEEN_KEY, '1'); } catch {}
+  if (!patchNoteDialog.open) patchNoteDialog.showModal();
+}
+
+function maybeShowPatchNotes() {
+  if (!patchNoteDialog || !state?.me) return;
+  if (document.querySelector('dialog[open]')) return;
+  try {
+    if (localStorage.getItem(STORAGE_PATCH_SEEN_KEY) === '1') return;
+    localStorage.setItem(STORAGE_PATCH_SEEN_KEY, '1');
+  } catch { return; }
+  patchNoteDialog.showModal();
 }
 
 /* ---------------- Modern Web Guidance: light-dismiss fallback & dark mode ---------------- */
@@ -880,6 +901,8 @@ function initAuthForms() {
     if (!ticketDialog.open) ticketDialog.showModal();
   });
 
+  $('#patchNoteBtn')?.addEventListener('click', () => openPatchNoteModal());
+  $('#patchNoteConfirmBtn')?.addEventListener('click', () => patchNoteDialog?.close());
   $('#guideBtn')?.addEventListener('click', () => openGuideModal(0));
   $('#bagBtn')?.addEventListener('click', () => openBagModal());
 
