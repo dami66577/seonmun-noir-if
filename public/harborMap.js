@@ -1,96 +1,58 @@
 /**
- * 선문야사: 흑야 IF — 2.5D 아이소메트릭 야간 항구 도시 지도 엔진
- * - studio-vault `vendor/tilemap_iso` (createTilemap, createProjection, autotileRegion, BLOB47_MASKS) 기반
- * - 드래그 패닝 · 줌 · 아이소↔탑다운 전환 · 구역 건물 클릭 선택 · 실시간 항로 이동 · 세관 불시검문 경광등
+ * 선문야사: 흑야 IF — V6.2 2:1 아이소메트릭 도트 야간 항구 지도 엔진
+ * - 640×360 3×3 Domino Reforge 도트 마스터(/assets/pixel/harbor_master_640x360.png) 기반
+ * - imageSmoothingEnabled=false 로 정수형 도트 선명도 보존 + 흑야/원화 조명 전환
+ * - 10개 구역 랜드마크 인터랙티브 핀 · 드래그 패닝 · 줌 · 실시간 해상 항로 · 세관 경광등 · 심야 항쟁 펄스 · 빗줄기
  */
-import {
-  BLOB47_MASKS,
-  DIR_BITS,
-  autotileRegion,
-  createProjection,
-  createTilemap,
-} from '/vendor/tilemap_iso/index.js';
 
-const MAP_W = 30;
-const MAP_H = 22;
-const T = Object.freeze({ WATER: 1, LAND: 2, DOCK: 3, ROAD: 4 });
+const MASTER_W = 640;
+const MASTER_H = 360;
+const MASTER_SRC = '/assets/pixel/harbor_master_640x360.png';
 
-function shadeHex(hex, k) {
-  const clean = String(hex || '#888888').replace('#', '');
-  const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
-  const f = (c) => Math.max(0, Math.min(255, Math.round(c + (k > 0 ? (255 - c) * k : c * k))));
-  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
-}
+/** 640×360 도트 마스터의 실제 건축 랜드마크 좌표 (서·북·중앙·동·남동 10개 구역 정밀 매핑) */
+const DISTRICT_PINS = Object.freeze({
+  cheongsong:    { x: 78,  y: 86,  boxW: 66, boxH: 48 }, // 북서 붉은 벽돌 법조관
+  jeogyeom:      { x: 148, y: 138, boxW: 68, boxH: 52 }, // 서측 아케이드 제당관
+  okcheonggu:    { x: 64,  y: 206, boxW: 60, boxH: 44 }, // 서남 수변 상가·은행가
+  unmu:          { x: 206, y: 294, boxW: 78, boxH: 48 }, // 목재 잔교 & 화물 목선
+  hwahu_bakery:  { x: 312, y: 72,  boxW: 112, boxH: 58 }, // 북측 성지 섬 (양과자점 & 백약의원)
+  hanbing:       { x: 318, y: 202, boxW: 120, boxH: 66 }, // 중앙 제0부두 한빙보세창고
+  heugyeomak:    { x: 528, y: 102, boxW: 94, boxH: 56 }, // 동북 붉은 철제 밀수창고
+  hyeollyeontaek:{ x: 594, y: 162, boxW: 70, boxH: 52 }, // 동측 철문 적재소 & 요정 입구
+  nakhagu:       { x: 554, y: 242, boxW: 74, boxH: 52 }, // 남동 석조 증권·경매장 & 전당포
+  yumyeong:      { x: 466, y: 292, boxW: 76, boxH: 52 }, // 유명골목 약국·홍등 국수집·주점
+});
 
-function buildHarborTilemap(districts) {
-  const map = createTilemap({ width: MAP_W, height: MAP_H, chunkSize: 16 });
-  map.fill('ground', 0, 0, MAP_W, MAP_H, T.WATER);
-
-  // 서측 백도 상회권 대지
-  for (let y = 1; y <= 20; y += 1) {
-    for (let x = 1; x <= 11; x += 1) {
-      if (x + (y > 13 ? 0 : 1) <= 12) map.set('ground', x, y, T.LAND);
-    }
-  }
-  // 동측 흑도 방파권 대지
-  for (let y = 2; y <= 20; y += 1) {
-    for (let x = 20; x <= 28; x += 1) {
-      map.set('ground', x, y, T.LAND);
-    }
-  }
-  // 북측 중립 성지 섬 (화후 양과자점 & 백약의원)
-  for (let y = 3; y <= 8; y += 1) {
-    for (let x = 14; x <= 19; x += 1) {
-      map.set('ground', x, y, T.LAND);
-    }
-  }
-  // 중앙 제0부두 한빙보세창고 인공섬
-  for (let y = 9; y <= 13; y += 1) {
-    for (let x = 12; x <= 17; x += 1) {
-      map.set('ground', x, y, T.DOCK);
-    }
-  }
-  // 남측 은행가 연결 지대
-  for (let y = 16; y <= 20; y += 1) {
-    for (let x = 11; x <= 20; x += 1) {
-      map.set('ground', x, y, T.LAND);
-    }
-  }
-
-  // 부두 목재 잔교 & 도로망
-  for (let x = 4; x <= 25; x += 1) map.set('ground', x, 11, T.ROAD);
-  for (let y = 3; y <= 18; y += 1) map.set('ground', 15, y, T.ROAD);
-  for (let y = 4; y <= 18; y += 1) map.set('ground', 7, y, T.ROAD);
-  for (let y = 4; y <= 18; y += 1) map.set('ground', 23, y, T.ROAD);
-
-  // 각 구역 부지 평탄화
-  for (const d of districts) {
-    for (let dy = 0; dy < (d.tileH || 2); dy += 1) {
-      for (let dx = 0; dx < (d.tileW || 3); dx += 1) {
-        const tx = (d.tileX || 10) + dx;
-        const ty = (d.tileY || 10) + dy;
-        if (map.inBounds(tx, ty)) map.set('ground', tx, ty, d.id === 'hanbing' ? T.DOCK : T.LAND);
-      }
-    }
-  }
-
-  // 47-타일 오토타일 계산 (수변 경계/도로 테두리 — rect 필수!)
-  autotileRegion(map, {
-    source: 'ground',
-    target: 'decor',
-    terrain: T.WATER,
-    baseTile: 100,
-    rect: { x: 0, y: 0, width: MAP_W, height: MAP_H },
-  });
-  return map;
-}
+/** 흑야 조명 모드에서 은은하게 점등되는 창문·등불 도트 광원 좌표 (640×360 기준) */
+const WARM_GLOWS = Object.freeze([
+  // 북측 성지: 화후 양과자점 오븐/차양 & 백약의원
+  { x: 214, y: 56, r: 16, c: '255, 168, 76', a: 0.42 },
+  { x: 248, y: 56, r: 18, c: '255, 206, 120', a: 0.36 },
+  { x: 372, y: 46, r: 18, c: '255, 214, 140', a: 0.30 },
+  // 중앙 한빙보세창고 아치 창문 & 잔교 선박 등불
+  { x: 248, y: 222, r: 22, c: '255, 198, 108', a: 0.34 },
+  { x: 318, y: 220, r: 24, c: '255, 198, 108', a: 0.28 },
+  { x: 356, y: 196, r: 20, c: '255, 198, 108', a: 0.26 },
+  { x: 238, y: 296, r: 18, c: '255, 180, 96', a: 0.34 },
+  // 서측 백도 아케이드 창문
+  { x: 90,  y: 86,  r: 16, c: '255, 212, 138', a: 0.26 },
+  { x: 136, y: 140, r: 20, c: '255, 212, 138', a: 0.28 },
+  { x: 18,  y: 190, r: 16, c: '140, 224, 214', a: 0.24 },
+  // 동측 흑도 밀수창고 붉은 등불
+  { x: 522, y: 120, r: 24, c: '255, 96, 82', a: 0.34 },
+  { x: 598, y: 168, r: 22, c: '255, 148, 86', a: 0.30 },
+  // 남동 유명골목·낙하가 홍등 & 약국·증권사 쇼윈도
+  { x: 438, y: 316, r: 20, c: '180, 236, 170', a: 0.30 },
+  { x: 486, y: 274, r: 26, c: '255, 148, 66', a: 0.56 },
+  { x: 498, y: 292, r: 22, c: '255, 118, 64', a: 0.50 },
+  { x: 538, y: 254, r: 22, c: '255, 214, 136', a: 0.32 },
+  { x: 584, y: 232, r: 20, c: '255, 176, 88', a: 0.36 },
+]);
 
 export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
   const ctx = canvas.getContext('2d');
-  const map = buildHarborTilemap(districts);
-  let iso = true;
-  let proj = createProjection({ kind: 'iso', tileWidth: 46, tileHeight: 23 });
-  let cam = { x: 0, y: 0, zoom: 1.0 };
+  let nightMode = true;
+  let cam = { x: MASTER_W / 2, y: MASTER_H / 2, zoom: 1.0 };
   let hoverDistId = null;
   let rafId = null;
   let destroyed = false;
@@ -100,52 +62,88 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
     selectedDistrictId: 'hanbing',
   };
 
-  function centerCamera() {
-    const c = proj.tileCenter(MAP_W / 2, MAP_H / 2);
-    cam.x = c.x;
-    cam.y = c.y;
-  }
-  centerCamera();
+  // 도트 마스터 이미지 비동기 로드
+  const masterImg = new Image();
+  let masterReady = false;
+  masterImg.decoding = 'async';
+  masterImg.onload = () => {
+    masterReady = true;
+    markInteract();
+    startLoop();
+  };
+  masterImg.src = MASTER_SRC;
 
   function getSize() {
     const rect = canvas.getBoundingClientRect();
-    return { w: Math.max(300, rect.width || 640), h: Math.max(240, rect.height || 400) };
+    return { w: Math.max(300, rect.width || 640), h: Math.max(240, rect.height || 380) };
   }
 
-  const toCanvas = (sx, sy, w, h) => ({
-    x: (sx - cam.x) * cam.zoom + w / 2,
-    y: (sy - cam.y) * cam.zoom + h / 2,
-  });
-  const fromCanvas = (cx, cy, w, h) => ({
-    x: (cx - w / 2) / cam.zoom + cam.x,
-    y: (cy - h / 2) / cam.zoom + cam.y,
-  });
+  /** 캔버스 크기에 맞춰 640×360 마스터가 빈틈없이 또렷하게 채워지는 기본 배율 */
+  function getBaseScale(w, h) {
+    return Math.max(w / MASTER_W, h / MASTER_H);
+  }
+
+  function clampCam(w, h) {
+    const scale = getBaseScale(w, h) * cam.zoom;
+    const halfViewW = w / (2 * scale);
+    const halfViewH = h / (2 * scale);
+    const minX = Math.min(MASTER_W / 2, halfViewW - 24);
+    const maxX = Math.max(MASTER_W / 2, MASTER_W - halfViewW + 24);
+    const minY = Math.min(MASTER_H / 2, halfViewH - 20);
+    const maxY = Math.max(MASTER_H / 2, MASTER_H - halfViewH + 20);
+    cam.x = Math.max(minX, Math.min(maxX, cam.x));
+    cam.y = Math.max(minY, Math.min(maxY, cam.y));
+  }
+
+  function toCanvas(mx, my, w, h) {
+    const scale = getBaseScale(w, h) * cam.zoom;
+    return {
+      x: (mx - cam.x) * scale + w / 2,
+      y: (my - cam.y) * scale + h / 2,
+    };
+  }
+
+  function fromCanvas(cx, cy, w, h) {
+    const scale = getBaseScale(w, h) * cam.zoom;
+    return {
+      x: (cx - w / 2) / scale + cam.x,
+      y: (cy - h / 2) / scale + cam.y,
+    };
+  }
+
+  function getPin(d) {
+    return DISTRICT_PINS[d.id] || { x: (d.x / 100) * MASTER_W, y: (d.y / 100) * MASTER_H, boxW: 64, boxH: 44 };
+  }
+
+  // 최근 프레임에 그려진 명패 히트박스 캐시 (이름표 직접 클릭 지원)
+  let labelRects = [];
 
   function hitTestDistrict(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const cx = clientX - rect.left;
     const cy = clientY - rect.top;
-    const world = fromCanvas(cx, cy, rect.width, rect.height);
-    const tile = proj.screenToTile(world.x, world.y);
 
-    // 1. 타일 히트박스 우선 체크 (지붕 높이 감안해 위쪽 1타일 여유)
-    for (const d of districts) {
-      const tx = d.tileX || 0;
-      const ty = d.tileY || 0;
-      const tw = d.tileW || 3;
-      const th = d.tileH || 2;
-      if (tile.x >= tx - 1 && tile.x <= tx + tw && tile.y >= ty - 1 && tile.y <= ty + th) {
-        return d.id;
+    // 1. 구역 명패 클릭 우선
+    for (let i = labelRects.length - 1; i >= 0; i -= 1) {
+      const r = labelRects[i];
+      if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) {
+        return r.id;
       }
     }
-    // 2. 가장 가까운 건물 중심 (클릭 편의성)
+
+    // 2. 도트 건물 랜드마크 히트박스
+    const m = fromCanvas(cx, cy, rect.width, rect.height);
     let bestId = null;
     let bestDist = 42;
     for (const d of districts) {
-      const sc = proj.tileToScreen((d.tileX || 0) + (d.tileW || 3) / 2, (d.tileY || 0) + (d.tileH || 2) / 2);
-      const pt = toCanvas(sc.x, sc.y - (iso ? 16 : 0), rect.width, rect.height);
-      const dist = Math.hypot(pt.x - cx, pt.y - cy);
-      if (dist < bestDist) {
+      const pin = getPin(d);
+      const dist = Math.hypot(m.x - pin.x, m.y - pin.y);
+      if (Math.abs(m.x - pin.x) <= pin.boxW * 0.55 && Math.abs(m.y - pin.y) <= pin.boxH * 0.55) {
+        if (dist < bestDist + 20) {
+          bestDist = dist;
+          bestId = d.id;
+        }
+      } else if (dist < bestDist) {
         bestDist = dist;
         bestId = d.id;
       }
@@ -153,36 +151,46 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
     return bestId;
   }
 
-  function poly(points, w, h, fill, stroke, lw = 1) {
-    ctx.beginPath();
-    points.forEach((p, i) => {
-      const c = toCanvas(p.x, p.y, w, h);
-      if (i === 0) ctx.moveTo(c.x, c.y);
-      else ctx.lineTo(c.x, c.y);
-    });
-    ctx.closePath();
-    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
-  }
-
   let lastFrameAt = 0;
   let lastInteractAt = performance.now();
-
   function markInteract() {
     lastInteractAt = performance.now();
   }
 
+  function drawPixelBrackets(cx, cy, bw, bh, color, lineW = 2) {
+    const len = Math.max(6, Math.min(12, Math.round(bw * 0.22)));
+    const x0 = Math.round(cx - bw / 2);
+    const y0 = Math.round(cy - bh / 2);
+    const x1 = Math.round(cx + bw / 2);
+    const y1 = Math.round(cy + bh / 2);
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    // 좌상
+    ctx.moveTo(x0, y0 + len); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0);
+    // 우상
+    ctx.moveTo(x1 - len, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + len);
+    // 우하
+    ctx.moveTo(x1, y1 - len); ctx.lineTo(x1, y1); ctx.lineTo(x1 - len, y1);
+    // 좌하
+    ctx.moveTo(x0 + len, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - len);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawFrame(ts) {
     if (destroyed) return;
-    // 상호작용 중/직후 350ms는 60fps, 정지 상태에서는 10fps(100ms) 절전 렌더로 모바일 배터리·CPU 80%+ 절감
-    const isActive = dragging || (ts - lastInteractAt < 350);
-    if (!isActive && ts - lastFrameAt < 100) {
+    const isActive = dragging || (ts - lastInteractAt < 400);
+    if (!isActive && ts - lastFrameAt < 90) {
       if (!document.hidden) rafId = requestAnimationFrame(drawFrame);
       else rafId = null;
       return;
     }
     lastFrameAt = ts;
+
     const { w, h } = getSize();
+    clampCam(w, h);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
@@ -190,108 +198,139 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // 심야 항구 바탕 그라데이션
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-    bgGrad.addColorStop(0, '#07111a');
-    bgGrad.addColorStop(1, '#0d1c29');
-    ctx.fillStyle = bgGrad;
+    ctx.fillStyle = '#09141d';
     ctx.fillRect(0, 0, w, h);
 
-    // 보이는 타일 범위 컬링 & 깊이 정렬
-    const a = fromCanvas(0, 0, w, h);
-    const b = fromCanvas(w, h, w, h);
-    const vr = proj.visibleTileRange({
-      minX: Math.min(a.x, b.x),
-      minY: Math.min(a.y, b.y),
-      maxX: Math.max(a.x, b.x),
-      maxY: Math.max(a.y, b.y),
-    });
-
-    const tiles = [];
-    for (let y = Math.max(0, vr.minY); y <= Math.min(MAP_H - 1, vr.maxY); y += 1) {
-      for (let x = Math.max(0, vr.minX); x <= Math.min(MAP_W - 1, vr.maxX); x += 1) {
-        tiles.push([x, y]);
-      }
-    }
-    tiles.sort((p, q) => proj.depth(p[0], p[1]) - proj.depth(q[0], q[1]));
-
-    const wavePhase = ts * 0.002;
-    for (const [x, y] of tiles) {
-      const g = map.get('ground', x, y);
-      const o = proj.tileOutline(x, y);
-      let fill = '#0c1f30';
-      let stroke = 'rgba(255,255,255,0.03)';
-      if (g === T.WATER) {
-        const shimmer = ((x * 7 + y * 13) % 5 === 0) ? 0.04 * Math.sin(wavePhase + x + y) : 0;
-        fill = shimmer > 0.02 ? '#112c42' : '#0b1e2e';
-        stroke = null;
-      } else if (g === T.LAND) {
-        fill = x < 13 ? '#1a2733' : x > 18 ? '#241b24' : '#24221c';
-      } else if (g === T.DOCK) {
-        fill = '#342c24';
-        stroke = 'rgba(234,176,77,0.16)';
-      } else if (g === T.ROAD) {
-        fill = '#2e3842';
-        stroke = 'rgba(255,255,255,0.06)';
-      }
-      poly(o, w, h, fill, stroke, 0.8);
-
-      // 오토타일 수변 해안선 강조
-      if (g === T.WATER) {
-        const dec = map.get('decor', x, y);
-        if (dec >= 100) {
-          const mask = BLOB47_MASKS[dec % 100] || 0;
-          const edges = [[DIR_BITS.N, 0, 1], [DIR_BITS.E, 1, 2], [DIR_BITS.S, 2, 3], [DIR_BITS.W, 3, 0]];
-          ctx.strokeStyle = 'rgba(130, 198, 224, 0.35)';
-          ctx.lineWidth = Math.max(1, 1.8 * cam.zoom);
-          for (const [bit, i1, i2] of edges) {
-            if (mask & bit) continue;
-            const p1 = toCanvas(o[i1].x, o[i1].y, w, h);
-            const p2 = toCanvas(o[i2].x, o[i2].y, w, h);
-            ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
-          }
-        }
-      }
-    }
+    const scale = getBaseScale(w, h) * cam.zoom;
+    const topLeft = toCanvas(0, 0, w, h);
+    const drawW = MASTER_W * scale;
+    const drawH = MASTER_H * scale;
 
     const st = currentData.state;
     const me = st?.me;
     const travel = me?.travel;
+    const isCurfew = Boolean(st?.noir?.curfew?.active);
+    const hasTurfWar = Boolean(st?.noir?.turfWar);
 
-    // 이동 중 해상 항로 점선 + 이동 마커
+    // 1. V6.2 640×360 도트 마스터 선명 렌더링 (보간 OFF!)
+    if (masterReady) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(
+        masterImg,
+        Math.round(topLeft.x),
+        Math.round(topLeft.y),
+        Math.round(drawW),
+        Math.round(drawH),
+      );
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#0f202c';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#9db4c4';
+      ctx.font = '600 13px "Noto Sans KR", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('선문항구 도트 마스터 불러오는 중...', w / 2, h / 2);
+    }
+
+    // 2. 흑야(야간) 느와르 동적 조명 레이어 (주간 원화 모드에서는 생략해 원화 픽셀 감상 가능)
+    if (nightMode && masterReady) {
+      ctx.save();
+      // 깊은 흑야 네이비·청록 그레이딩 (통금/항쟁 시 더 극적)
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = hasTurfWar
+        ? 'rgba(72, 68, 102, 0.56)'
+        : isCurfew
+          ? 'rgba(46, 66, 102, 0.62)'
+          : 'rgba(66, 92, 126, 0.50)';
+      ctx.fillRect(0, 0, w, h);
+
+      // 따뜻한 창문·등불 가산 글로우 (미세 깜박임)
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < WARM_GLOWS.length; i += 1) {
+        const g = WARM_GLOWS[i];
+        const pt = toCanvas(g.x, g.y, w, h);
+        const rad = g.r * scale;
+        const flicker = 0.88 + 0.12 * Math.sin(ts * 0.0032 + i * 1.7);
+        const grad = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, rad);
+        grad.addColorStop(0, `rgba(${g.c}, ${(g.a * flicker).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(${g.c}, ${(g.a * 0.35 * flicker).toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${g.c}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 제0부두 한빙보세창고 탐조등(서치라이트) 스윕 빔
+      const origin = toCanvas(318, 198, w, h);
+      const beamAngle = Math.sin(ts * 0.00055) * 1.25 - Math.PI * 0.42;
+      const beamLen = 210 * scale;
+      const spread = 0.24;
+      const bGrad = ctx.createRadialGradient(origin.x, origin.y, 4, origin.x, origin.y, beamLen);
+      bGrad.addColorStop(0, isCurfew ? 'rgba(255, 190, 140, 0.24)' : 'rgba(170, 224, 245, 0.16)');
+      bGrad.addColorStop(1, 'rgba(170, 224, 245, 0)');
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.moveTo(origin.x, origin.y);
+      ctx.arc(origin.x, origin.y, beamLen, beamAngle - spread, beamAngle + spread);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // 가장자리 느와르 비네트
+      ctx.save();
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.32, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(4, 10, 16, 0.46)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // 3. 실시간 이동 해상 항로 점선 + 선박 마커
     if (travel) {
       const fromD = districts.find((d) => d.id === travel.fromId);
       const toD = districts.find((d) => d.id === travel.toId);
       if (fromD && toD) {
-        const s1 = proj.tileToScreen(fromD.tileX + fromD.tileW / 2, fromD.tileY + fromD.tileH / 2);
-        const s2 = proj.tileToScreen(toD.tileX + toD.tileW / 2, toD.tileY + toD.tileH / 2);
-        const c1 = toCanvas(s1.x, s1.y - 10, w, h);
-        const c2 = toCanvas(s2.x, s2.y - 10, w, h);
+        const p1 = getPin(fromD);
+        const p2 = getPin(toD);
+        const c1 = toCanvas(p1.x, p1.y, w, h);
+        const c2 = toCanvas(p2.x, p2.y, w, h);
         ctx.save();
-        ctx.strokeStyle = '#43c5b7';
+        ctx.strokeStyle = '#5eead4';
         ctx.lineWidth = 2.6;
         ctx.setLineDash([7, 5]);
-        ctx.beginPath(); ctx.moveTo(c1.x, c1.y); ctx.lineTo(c2.x, c2.y); ctx.stroke();
+        ctx.lineDashOffset = -(ts * 0.03);
+        ctx.beginPath();
+        ctx.moveTo(c1.x, c1.y);
+        ctx.lineTo(c2.x, c2.y);
+        ctx.stroke();
+
         const prog = Math.max(0, Math.min(1, (Date.now() - travel.startedAt) / Math.max(1, travel.arriveAt - travel.startedAt)));
         const mx = c1.x + (c2.x - c1.x) * prog;
         const my = c1.y + (c2.y - c1.y) * prog;
         ctx.setLineDash([]);
-        ctx.fillStyle = '#43c5b7';
-        ctx.beginPath(); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
         ctx.restore();
       }
     }
 
-    // 10개 구역 2.5D 입체 건물 깊이 순 렌더링
-    const sortedDistricts = [...districts].sort(
-      (a1, b1) => proj.depth(a1.tileX + a1.tileW / 2, a1.tileY + a1.tileH / 2) - proj.depth(b1.tileX + b1.tileW / 2, b1.tileY + b1.tileH / 2)
-    );
-
+    // 4. 10개 구역 랜드마크 핀 · 진영 링 · 경광등 · 항쟁 펄스 · 고가독성 명패
     const pulse = (Math.sin(ts * 0.006) + 1) / 2;
+    labelRects = [];
 
-    for (const d of sortedDistricts) {
+    for (const d of districts) {
       const ds = st?.districts?.[d.id];
+      const pin = getPin(d);
+      const pos = toCanvas(pin.x, pin.y, w, h);
       const isSelected = currentData.selectedDistrictId === d.id;
       const isHover = hoverDistId === d.id;
       const isHere = !travel && me?.currentDistrictId === d.id;
@@ -308,94 +347,114 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
             ? '#e05876'
             : '#eab04d';
 
-      const bHeight = iso ? (d.id === 'hanbing' ? 28 : 20) : 0;
-      for (let dy = 0; dy < d.tileH; dy += 1) {
-        for (let dx = 0; dx < d.tileW; dx += 1) {
-          const o = proj.tileOutline(d.tileX + dx, d.tileY + dy);
-          if (iso) {
-            const up = o.map((p) => ({ x: p.x, y: p.y - bHeight }));
-            poly([o[1], o[2], up[2], up[1]], w, h, shadeHex(d.roofColor, -0.45), 'rgba(0,0,0,0.35)', 0.8);
-            poly([o[2], o[3], up[3], up[2]], w, h, shadeHex(d.roofColor, -0.6), 'rgba(0,0,0,0.35)', 0.8);
-            poly(up, w, h, shadeHex(d.roofColor, isSelected ? 0.12 : -0.1), isSelected ? '#fff' : ownerColor, isSelected ? 1.8 : 1);
-            // 건물 창문 불빛
-            const winC = toCanvas((o[1].x + o[2].x) / 2, (o[1].y + o[2].y) / 2 - bHeight * 0.5, w, h);
-            ctx.fillStyle = 'rgba(255, 224, 150, 0.72)';
-            ctx.fillRect(winC.x - 2 * cam.zoom, winC.y - 2 * cam.zoom, 3.5 * cam.zoom, 3.5 * cam.zoom);
-          } else {
-            poly(o, w, h, d.roofColor, isSelected ? '#fff' : ownerColor, isSelected ? 2 : 1);
-          }
-        }
+      // 선택/호버 시 픽셀 스타일 코너 조준 브래킷
+      if (isSelected || isHover) {
+        drawPixelBrackets(
+          pos.x,
+          pos.y,
+          pin.boxW * scale * 0.85,
+          pin.boxH * scale * 0.85,
+          isSelected ? '#f6c86b' : 'rgba(255, 255, 255, 0.78)',
+          isSelected ? 2.4 : 1.6,
+        );
       }
 
-      const center = proj.tileToScreen(d.tileX + d.tileW / 2, d.tileY + d.tileH / 2);
-      const labelPos = toCanvas(center.x, center.y - bHeight - 10, w, h);
-
-      // 심야 항쟁 붉은 펄스 네온 링
+      // 심야 항쟁 붉은 충격파 링
       if (isTurf) {
         ctx.save();
-        ctx.strokeStyle = `rgba(255, 72, 66, ${0.55 + pulse * 0.45})`;
-        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = `rgba(255, 76, 68, ${(0.55 + pulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(labelPos.x, labelPos.y + 14, (24 + pulse * 14) * cam.zoom, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, (16 + pulse * 14) * Math.max(0.85, cam.zoom), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // 불시검문 세관 경광등 링
+      // 불시검문 세관 경광등 링 (청·적 교차)
       if (isCustoms) {
         ctx.save();
-        ctx.strokeStyle = `rgba(220, 81, 70, ${0.4 + pulse * 0.6})`;
+        const isRed = Math.floor(ts / 260) % 2 === 0;
+        ctx.strokeStyle = isRed ? 'rgba(244, 78, 72, 0.88)' : 'rgba(72, 168, 255, 0.88)';
         ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(labelPos.x, labelPos.y + 14, (18 + pulse * 10) * cam.zoom, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, (13 + pulse * 8) * Math.max(0.85, cam.zoom), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // 내 현재 위치 링
+      // 내 현재 위치 청록 펄스 마커
       if (isHere) {
         ctx.save();
-        ctx.strokeStyle = '#43c5b7';
-        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = `rgba(67, 197, 183, ${(0.55 + pulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(labelPos.x, labelPos.y + 14, 16 * cam.zoom, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, (11 + pulse * 4) * Math.max(0.85, cam.zoom), 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // 구역 명패
-      const tag = `${isTurf ? '🔥항쟁 ' : ''}${d.shortName}${hereCount ? ` (${hereCount})` : ''}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
-      ctx.font = `700 ${Math.max(10, Math.round(11.5 * Math.min(1.2, cam.zoom)))}px "Noto Sans KR", sans-serif`;
-      const tw = ctx.measureText(tag).width + 12;
-      const th = 20;
-      ctx.fillStyle = isSelected || isHover ? 'rgba(18, 28, 38, 0.96)' : 'rgba(11, 18, 24, 0.84)';
-      ctx.strokeStyle = isSelected ? '#eab04d' : ownerColor;
-      ctx.lineWidth = isSelected ? 1.8 : 1;
+      // 랜드마크 다이아몬드 앵커 도트
+      ctx.save();
+      ctx.fillStyle = ownerColor;
+      ctx.strokeStyle = '#0d151e';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.roundRect(labelPos.x - tw / 2, labelPos.y - th / 2, tw, th, 4);
+      ctx.moveTo(pos.x, pos.y - 5.5);
+      ctx.lineTo(pos.x + 5.5, pos.y);
+      ctx.lineTo(pos.x, pos.y + 5.5);
+      ctx.lineTo(pos.x - 5.5, pos.y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // 고가독성 구역 명패 (핀 바로 위 배치, 화면 경계 안으로 안전 클램프)
+      const tag = `${isTurf ? '🔥' : ''}${d.shortName}${hereCount ? ` (${hereCount})` : ''}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
+      const fontSize = Math.max(11, Math.min(14, Math.round(12 * Math.min(1.18, Math.max(0.92, cam.zoom)))));
+      ctx.font = `700 ${fontSize}px "Noto Sans KR", sans-serif`;
+      const tw = Math.ceil(ctx.measureText(tag).width) + 14;
+      const th = fontSize + 10;
+      const lx = Math.max(6, Math.min(w - tw - 6, Math.round(pos.x - tw / 2)));
+      const ly = Math.max(6, Math.min(h - th - 6, Math.round(pos.y - 12 - th)));
+
+      labelRects.push({ id: d.id, x: lx, y: ly, w: tw, h: th });
+
+      ctx.save();
+      ctx.fillStyle = isSelected || isHover ? 'rgba(14, 22, 32, 0.96)' : 'rgba(9, 15, 22, 0.86)';
+      ctx.strokeStyle = isSelected ? '#f6c86b' : ownerColor;
+      ctx.lineWidth = isSelected ? 2 : 1.25;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, tw, th, 4);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#f3f6f8';
+      // 진영 컬러 좌측 바
+      ctx.fillStyle = ownerColor;
+      ctx.fillRect(lx + 1, ly + 2, 3, th - 4);
+
+      ctx.fillStyle = isSelected ? '#fff6dc' : '#f3f7fa';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tag, labelPos.x, labelPos.y + 0.5);
+      ctx.fillText(tag, lx + tw / 2 + 1, ly + th / 2 + 0.5);
+      ctx.restore();
     }
 
-    // 야간 항구 느와르 대각선 빗줄기 오버레이 (28줄 초경량)
-    ctx.save();
-    ctx.strokeStyle = st?.noir?.turfWar ? 'rgba(255, 165, 150, 0.16)' : 'rgba(164, 210, 232, 0.14)';
-    ctx.lineWidth = 1;
-    const rainShift = (ts * 0.24) % h;
-    ctx.beginPath();
-    for (let i = 0; i < 28; i += 1) {
-      const rx = ((i * 97 + ts * 0.05) % (w + 40)) - 20;
-      const ry = (i * 53 + rainShift) % h;
-      ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 5, ry + 16);
+    // 5. 야간 항구 느와르 대각선 빗줄기 오버레이 (흑야 조명 시)
+    if (nightMode) {
+      ctx.save();
+      ctx.strokeStyle = hasTurfWar ? 'rgba(255, 170, 152, 0.16)' : 'rgba(174, 218, 240, 0.14)';
+      ctx.lineWidth = 1;
+      const rainShift = (ts * 0.25) % h;
+      ctx.beginPath();
+      for (let i = 0; i < 32; i += 1) {
+        const rx = ((i * 97 + ts * 0.05) % (w + 40)) - 20;
+        const ry = (i * 53 + rainShift) % h;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 5, ry + 15);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
-    ctx.stroke();
-    ctx.restore();
 
     if (!document.hidden) {
       rafId = requestAnimationFrame(drawFrame);
@@ -427,16 +486,22 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
   const onPointerMove = (e) => {
     if (dragging) {
       markInteract();
+      const { w, h } = getSize();
+      const scale = getBaseScale(w, h) * cam.zoom;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
-      cam.x -= dx / cam.zoom;
-      cam.y -= dy / cam.zoom;
+      cam.x -= dx / scale;
+      cam.y -= dy / scale;
+      clampCam(w, h);
       lastX = e.clientX;
       lastY = e.clientY;
     } else {
       const hit = hitTestDistrict(e.clientX, e.clientY);
-      hoverDistId = hit;
+      if (hit !== hoverDistId) {
+        hoverDistId = hit;
+        markInteract();
+      }
       canvas.style.cursor = hit ? 'pointer' : 'grab';
     }
   };
@@ -452,7 +517,7 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
     e.preventDefault();
     markInteract();
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    cam.zoom = Math.max(0.6, Math.min(2.0, cam.zoom * factor));
+    cam.zoom = Math.max(0.85, Math.min(2.6, cam.zoom * factor));
   };
   const onVis = () => {
     if (!document.hidden) startLoop();
@@ -473,20 +538,21 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       currentData = { ...currentData, ...next };
       startLoop();
     },
+    /** 흑야 느와르 조명 ↔ 주간 도트 원화 전환 */
     toggleProjection() {
       markInteract();
-      iso = !iso;
-      proj = createProjection(iso ? { kind: 'iso', tileWidth: 46, tileHeight: 23 } : { kind: 'topdown', tileWidth: 26 });
-      centerCamera();
-      return iso;
+      nightMode = !nightMode;
+      return nightMode;
     },
     zoomBy(mult) {
       markInteract();
-      cam.zoom = Math.max(0.6, Math.min(2.0, cam.zoom * mult));
+      cam.zoom = Math.max(0.85, Math.min(2.6, cam.zoom * mult));
     },
     resetView() {
+      markInteract();
       cam.zoom = 1.0;
-      centerCamera();
+      cam.x = MASTER_W / 2;
+      cam.y = MASTER_H / 2;
     },
     destroy() {
       destroyed = true;

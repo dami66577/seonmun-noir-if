@@ -291,9 +291,12 @@ function renderBagDialog() {
         <div class="commodity-list">
           ${ownedGoods.map((g) => `
             <div class="commodity-row">
-              <div class="commodity-info">
-                <strong>${esc(g.name)} × ${g.qty}개</strong>
-                <span class="sub">현재가 ${g.curPrice.toLocaleString()}냥 · 평가액 ${g.totalVal.toLocaleString()}냥${g.avg > 0 ? ` · 평단가 ${g.avg.toLocaleString()}냥 (${g.pnlPct >= 0 ? `+${g.pnlPct}%` : `${g.pnlPct}%`})` : ''}</span>
+              <div class="commodity-with-icon">
+                <img class="pixel-icon-sm" src="/assets/pixel/icons/${encodeURIComponent(g.id)}.png" alt="${esc(g.name)}" loading="lazy">
+                <div class="commodity-info">
+                  <strong>${esc(g.name)} × ${g.qty}개</strong>
+                  <span class="sub">현재가 ${g.curPrice.toLocaleString()}냥 · 평가액 ${g.totalVal.toLocaleString()}냥${g.avg > 0 ? ` · 평단가 ${g.avg.toLocaleString()}냥 (${g.pnlPct >= 0 ? `+${g.pnlPct}%` : `${g.pnlPct}%`})` : ''}</span>
+                </div>
               </div>
               <strong class="price-tag">${g.totalVal.toLocaleString()}냥</strong>
             </div>
@@ -1839,7 +1842,7 @@ function renderHarborTab() {
         <div class="harbor-canvas-wrap">
           <canvas id="harborIsoCanvas" class="harbor-canvas"></canvas>
           <div class="map-float-controls">
-            <button type="button" id="mapProjBtn">2.5D 아이소</button>
+            <button type="button" id="mapProjBtn">🌙 흑야 조명</button>
             <button type="button" id="mapZoomInBtn" aria-label="확대">＋</button>
             <button type="button" id="mapZoomOutBtn" aria-label="축소">－</button>
             <button type="button" id="mapResetBtn">중앙</button>
@@ -1866,8 +1869,8 @@ function renderHarborTab() {
   harborMapCtrl.update({ state, selectedDistrictId });
 
   tabViewport.querySelector('#mapProjBtn')?.addEventListener('click', (e) => {
-    const isIso = harborMapCtrl.toggleProjection();
-    e.currentTarget.textContent = isIso ? '2.5D 아이소' : '2D 탑다운';
+    const isNight = harborMapCtrl.toggleProjection();
+    e.currentTarget.textContent = isNight ? '🌙 흑야 조명' : '☀️ 도트 원화';
   });
   tabViewport.querySelector('#mapZoomInBtn')?.addEventListener('click', () => harborMapCtrl.zoomBy(1.18));
   tabViewport.querySelector('#mapZoomOutBtn')?.addEventListener('click', () => harborMapCtrl.zoomBy(0.84));
@@ -1924,11 +1927,14 @@ function renderMarketTab() {
     const canSalt = c.id === 'white_sugar' || c.id === 'raw_sugar';
     return `
       <div class="commodity-row">
-        <div class="commodity-info">
-          <strong>${esc(c.name)} (${esc(c.hanja)})</strong> ${signalHtml}
-          <span class="sub">${esc(c.desc)}</span>
-          <span class="sub">현재가 <strong class="price-tag">${price.toLocaleString()}냥</strong> ${deltaHtml} · 저가 ${lo} / 고가 ${hi} · 보유 <strong>${owned}개</strong></span>
-          ${pnlHtml}
+        <div class="commodity-with-icon">
+          <img class="pixel-icon" src="/assets/pixel/icons/${encodeURIComponent(c.id)}.png" alt="${esc(c.name)}" loading="lazy">
+          <div class="commodity-info">
+            <strong>${esc(c.name)} (${esc(c.hanja)})</strong> ${signalHtml}
+            <span class="sub">${esc(c.desc)}</span>
+            <span class="sub">현재가 <strong class="price-tag">${price.toLocaleString()}냥</strong> ${deltaHtml} · 저가 ${lo} / 고가 ${hi} · 보유 <strong>${owned}개</strong></span>
+            ${pnlHtml}
+          </div>
         </div>
         <div class="trade-controls">
           <input type="number" class="qty-input" data-qty="${c.id}" value="1" min="1" max="50" aria-label="${esc(c.name)} 수량">

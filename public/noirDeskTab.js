@@ -105,14 +105,22 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
         <h2>💊🍜 위장 업소 자금 세탁 (약국 · 국수집 · 심야 다방)</h2>
         <span class="muted-line">큰손 자금 세탁 (500~15,000냥) + 매일 자정 수익</span>
       </div>
+      <div class="pixel-scene-banner is-wide">
+        <img src="/assets/pixel/scene_backalley_fronts.png" alt="유명골목 위장업소 거리 — 백약 약국, 심야 국수집, 낙하가 다방" loading="lazy">
+        <span class="pixel-scene-caption">유명골목 심야 위장업소 거리 · 백약 약국 / 국수집 / 낙하가 다방</span>
+      </div>
       <div class="grid-cards" style="margin-bottom:12px">
         ${fronts.map((fb) => {
           const lv = myFronts[fb.id] || 0;
           const nextCost = lv === 0 ? fb.buyCost : fb.upgradeCost * lv;
+          const iconSrc = `/assets/pixel/icons/${encodeURIComponent(fb.id)}.png`;
           return `
             <div class="news-item">
-              <div class="news-item-head" style="margin-bottom:4px">
-                <strong>${fb.icon} ${esc(fb.name)}</strong>
+              <div class="news-item-head" style="margin-bottom:6px;align-items:center">
+                <div class="front-head-with-icon">
+                  <img class="pixel-icon-lg" src="${iconSrc}" alt="${esc(fb.name)}" loading="lazy">
+                  <strong>${esc(fb.name)}</strong>
+                </div>
                 <span>${lv > 0 ? `<strong style="color:var(--jade)">보유 Lv.${lv}</strong>` : '미보유'}</span>
               </div>
               <p class="muted-line" style="margin:0 0 8px">${esc(fb.bonusDesc)}<br>매일 자정 수익: <strong>${(Math.max(1, lv) * fb.dailyPassive).toLocaleString()}냥</strong></p>
@@ -142,6 +150,10 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
           <h2>🛂 제0부두 세관 검문소 (서류 대조 심사)</h2>
           <span class="muted-line">1AP · 모순 적발 또는 뒷돈 수령</span>
         </div>
+        <div class="pixel-scene-banner">
+          <img src="/assets/pixel/scene_customs_checkpoint.png" alt="제0부두 세관 검문소와 한빙보세창고" loading="lazy">
+          <span class="pixel-scene-caption">SCENE 00 · 제0부두 세관 검문소 &amp; 보세창고</span>
+        </div>
         ${visitor ? `
           <div class="intel-callout" style="margin-bottom:10px">
             <strong>입항객: ${esc(visitor.name)}</strong> (${esc(visitor.sectName)} · 출항: ${esc(visitor.originPort)})<br>
@@ -166,7 +178,10 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
       <!-- ④ 심야 FM 주파수 도청 튜너 -->
       <section class="panel" style="border-top:3px solid var(--jade)">
         <div class="section-head">
-          <h2>📻 심야 FM 주파수 도청 튜너</h2>
+          <div class="front-head-with-icon">
+            <img class="pixel-icon" src="/assets/pixel/icons/noir_radio.png" alt="심야 단파 라디오" loading="lazy">
+            <h2>심야 FM 주파수 도청 튜너</h2>
+          </div>
           <span class="muted-line" id="radioFreqLabel">${radioFreq.toFixed(1)} MHz</span>
         </div>
         <p class="muted-line" style="margin-bottom:8px">88.0~108.0 MHz 대역을 탐색해 신호 감도 <strong>78% 이상</strong>을 맞추면 세관·시세·밀정 암호 방송이 해독됩니다! (해독 시 1AP)</p>
@@ -193,6 +208,10 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
         <div class="section-head">
           <h2>🍸 심야 밀실 주점 (바텐딩 첩보 · 1AP)</h2>
           <span class="muted-line">취향 저격 시 기밀·밀정 단서 유출</span>
+        </div>
+        <div class="pixel-scene-banner">
+          <img src="/assets/pixel/scene_speakeasy_bar.png" alt="심야 밀실 주점 바 카운터" loading="lazy">
+          <span class="pixel-scene-caption">심야 밀실 주점 · 바텐딩 &amp; 단파 밀담</span>
         </div>
         <div class="intel-callout" style="margin-bottom:10px">
           <strong>현재 손님: ${esc(patron.name)}</strong><br>

@@ -1346,3 +1346,96 @@ body {
   outline: 2px solid color-mix(in srgb, var(--amber) 55%, transparent);
   outline-offset: 0;
 }
+
+/* ==================== V6.2 고퀄리티 도트 아트 렌더 규칙 ==================== */
+.harbor-canvas,
+.pixel-art,
+.pixel-scene-banner img,
+.pixel-icon,
+.pixel-icon-lg {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.pixel-scene-banner {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--amber) 36%, var(--border));
+  background: #0c141d;
+  margin-bottom: 12px;
+  aspect-ratio: 16 / 9;
+  max-height: 220px;
+  width: 100%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+.pixel-scene-banner.is-wide {
+  max-height: 250px;
+}
+.pixel-scene-banner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.pixel-scene-caption {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: rgba(9, 15, 23, 0.84);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, rgba(255, 255, 255, 0.14));
+  color: #f4efe3;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.pixel-icon {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex: none;
+  padding: 4px;
+  border-radius: 7px;
+  background: radial-gradient(circle at 50% 42%, rgba(234, 176, 77, 0.14), rgba(11, 18, 26, 0.82));
+  border: 1px solid color-mix(in srgb, var(--border) 85%, var(--amber));
+}
+.pixel-icon-sm {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex: none;
+  padding: 3px;
+  border-radius: 6px;
+  background: rgba(11, 18, 26, 0.78);
+  border: 1px solid var(--border);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+.pixel-icon-lg {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  flex: none;
+  padding: 4px;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 42%, rgba(67, 197, 183, 0.16), rgba(11, 18, 26, 0.84));
+  border: 1px solid color-mix(in srgb, var(--jade) 42%, var(--border));
+}
+.commodity-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+.front-head-with-icon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
