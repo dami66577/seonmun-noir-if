@@ -147,6 +147,14 @@ function cleanText(raw, maxLen = 200) {
   return String(raw ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
 }
 
+function cleanMultilineText(raw, maxLen = 4000) {
+  return String(raw ?? '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
 function normalizeUsernameKey(raw) {
   return cleanText(raw, 40).normalize('NFC').toLowerCase();
 }
@@ -2367,7 +2375,9 @@ export function buildPublicSnapshotBase(state, onlineCount = 0, env = process.en
       hwahugakOpen: state.config.hwahugakOpen !== false,
       bannerNotice: state.config.bannerNotice || '',
       bannerAt: state.config.bannerAt || 0,
+      latestPopupAnnouncementId: state.config.latestPopupAnnouncementId || '',
     },
+    announcements: (state.announcements || []).slice(0, 20),
     season: {
       ...state.season,
       scenario,
@@ -2726,6 +2736,7 @@ export function handleGmAction(state, storage, { action, params = {} }, env = pr
             legacyDirectoryCount: Object.keys(state.legacyDirectory || {}).length,
           },
           season: state.season,
+          announcements: (state.announcements || []).slice(0, 30),
           invites: Object.values(state.invites).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
           tickets: state.tickets.slice(0, 80),
           users: Object.values(state.users)
@@ -2745,6 +2756,75 @@ export function handleGmAction(state, storage, { action, params = {} }, env = pr
       state.config.bannerNotice = cleanText(params.text || '', 160);
       state.config.bannerAt = Date.now();
       return { ok: true, message: state.config.bannerNotice ? '긴급 공지를 게시했습니다.' : '긴급 공지를 내렸습니다.', saveNow: true };
+    }
+
+    case 'publish_announcement': {
+      const title = cleanText(params.title || '', 120);
+      const body = cleanMultilineText(params.body || '', 4000);
+      if (!title || !body) {
+        return { ok: false, error: '공지 제목과 본문을 모두 입력해 주세요.' };
+      }
+      if (!Array.isArray(state.announcements)) state.announcements = [];
+      const now = Date.now();
+      const popup = params.popup !== false && params.popup !== '0';
+      const pinned = Boolean(params.pinned && params.pinned !== '0');
+      const entry = {
+        id: makeId('ann'),
+        title,
+        body,
+        popup,
+        pinned,
+        authorName: cleanText(params.authorName || '운영진', 30) || '운영진',
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.announcements.unshift(entry);
+      // 고정 공지 우선 정렬 후 최근 30건 유지
+      state.announcements.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+      if (state.announcements.length > 30) state.announcements.length = 30;
+      if (popup) {
+        state.config.latestPopupAnnouncementId = entry.id;
+      }
+      addSystemChat(state, 'all', `📢 [전체 공지사항] ${title} — 상단 [📢 공지] 버튼에서 전문을 확인하세요!`);
+      return {
+        ok: true,
+        announcement: entry,
+        message: popup
+          ? '📢 큰 전체 공지사항을 게시하고 전 유저 화면에 팝업을 띄웠습니다!'
+          : '📢 전체 공지사항을 게시했습니다!',
+        saveNow: true,
+      };
+    }
+
+    case 'edit_announcement': {
+      if (!Array.isArray(state.announcements)) state.announcements = [];
+      const target = state.announcements.find((a) => a.id === params.id);
+      if (!target) return { ok: false, error: '수정할 공지사항을 찾을 수 없습니다.' };
+      const title = cleanText(params.title || '', 120);
+      const body = cleanMultilineText(params.body || '', 4000);
+      if (!title || !body) return { ok: false, error: '공지 제목과 본문을 모두 입력해 주세요.' };
+      target.title = title;
+      target.body = body;
+      target.pinned = Boolean(params.pinned && params.pinned !== '0');
+      target.popup = params.popup !== false && params.popup !== '0';
+      target.updatedAt = Date.now();
+      state.announcements.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
+      if (target.popup) {
+        state.config.latestPopupAnnouncementId = `${target.id}:${target.updatedAt}`;
+      }
+      return { ok: true, announcement: target, message: '공지사항을 수정했습니다.', saveNow: true };
+    }
+
+    case 'delete_announcement': {
+      if (!Array.isArray(state.announcements)) state.announcements = [];
+      const idx = state.announcements.findIndex((a) => a.id === params.id);
+      if (idx === -1) return { ok: false, error: '삭제할 공지사항을 찾을 수 없습니다.' };
+      const [removed] = state.announcements.splice(idx, 1);
+      if (String(state.config.latestPopupAnnouncementId || '').startsWith(removed.id)) {
+        const nextPopup = state.announcements.find((a) => a.popup);
+        state.config.latestPopupAnnouncementId = nextPopup ? nextPopup.id : '';
+      }
+      return { ok: true, message: '공지사항을 삭제했습니다.', saveNow: true };
     }
 
     case 'reward_all': {

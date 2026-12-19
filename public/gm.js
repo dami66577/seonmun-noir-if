@@ -119,14 +119,63 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
             <button type="button" class="btn-ghost-sm" data-gm-btn="settle_auction">블라인드 경매 즉시 마감</button>
             <button type="button" class="btn-danger-sm" data-gm-btn="reset_season">2주 시즌 즉시 결산 & 차기 시즌 개막</button>
             <button type="button" class="btn-danger-sm" data-gm-btn="reboot_season1">🔄 시즌 1 리부트 초기화 (계정 유지)</button>
+            <button type="button" class="btn-danger-sm" data-gm-btn="full_wipe_server">🧹 서버 완전 백지 초기화 (체류자 0명)</button>
           </div>
         </div>
 
+        <div class="gm-card" style="border-color:color-mix(in srgb, var(--amber) 55%, var(--border))">
+          <h3>📢 큰 전체 공지사항 작성 (최대 4,000자 · 줄바꿈 · 전 유저 팝업!)</h3>
+          <form id="gmBigAnnouncementForm" class="stack-form">
+            <input type="hidden" name="editId" value="">
+            <label class="field">
+              <span>공지 제목</span>
+              <input type="text" name="title" required maxlength="120" placeholder="예: [그랜드 오픈] 선문야사 흑야 IF 도트 대격변 안내">
+            </label>
+            <label class="field">
+              <span>공지 본문 (엔터로 자유롭게 줄바꿈 가능 · 최대 4,000자)</span>
+              <textarea name="body" required rows="8" maxlength="4000" placeholder="전체 유저에게 알릴 공지 내용을 길게 자유롭게 작성하세요."></textarea>
+            </label>
+            <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+              <label class="check-row" style="margin:0">
+                <input type="checkbox" name="popup" checked>
+                <span>전 유저 화면에 큰 공지 팝업 즉시 띄우기</span>
+              </label>
+              <label class="check-row" style="margin:0">
+                <input type="checkbox" name="pinned" checked>
+                <span>📌 상단 고정 공지</span>
+              </label>
+            </div>
+            <div class="trade-controls">
+              <button type="submit" id="gmAnnSubmitBtn" class="btn-amber-sm">📢 전체 공지 게시 (전원 즉시 반영)</button>
+              <button type="button" id="gmAnnCancelEditBtn" class="btn-ghost-sm hidden">수정 취소</button>
+            </div>
+          </form>
+
+          ${(gmData.announcements || []).length ? `
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px">
+              <strong style="font-size:0.9rem">게시된 전체 공지 목록 (${(gmData.announcements || []).length}건)</strong>
+              ${(gmData.announcements || []).map((a) => `
+                <div class="news-item" style="margin:0">
+                  <div class="news-item-head" style="margin-bottom:4px">
+                    <strong>${a.pinned ? '📌 ' : ''}${esc(a.title)}</strong>
+                    <span class="muted-line">${fmtTime(a.updatedAt || a.createdAt)}</span>
+                  </div>
+                  <p class="muted-line" style="margin:0 0 8px;white-space:pre-wrap;max-height:90px;overflow:hidden">${esc(a.body)}</p>
+                  <div class="trade-controls">
+                    <button type="button" class="btn-ghost-sm" data-edit-ann="${a.id}">✏️ 수정</button>
+                    <button type="button" class="btn-danger-sm" data-del-ann="${a.id}">🗑️ 삭제</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : '<p class="muted-line" style="margin:10px 0 0">아직 등록된 큰 전체 공지가 없습니다. 위에서 작성하면 유저 상단 [📢 공지] 및 팝업으로 바로 뜹니다!</p>'}
+        </div>
+
         <div class="gm-card">
-          <h3>긴급 공지 배너</h3>
+          <h3>한 줄 긴급 공지 배너 (상단 빨간 띠)</h3>
           <form id="gmNoticeForm" class="stack-form">
-            <input type="text" name="text" maxlength="160" value="${esc(gmData.config?.bannerNotice || '')}" placeholder="비우고 저장하면 긴급 공지가 내려갑니다.">
-            <div><button type="submit" class="btn-accent-sm">긴급 공지 반영</button></div>
+            <input type="text" name="text" maxlength="160" value="${esc(gmData.config?.bannerNotice || '')}" placeholder="비우고 저장하면 상단 한 줄 배너가 내려갑니다.">
+            <div><button type="submit" class="btn-accent-sm">한 줄 배너 반영</button></div>
           </form>
         </div>
 
@@ -269,6 +318,8 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
       btn.addEventListener('click', () => {
         const act = btn.dataset.gmBtn;
         if (act === 'reset_season' && !confirm('정말 현재 시즌을 마감하고 명예의 전당 기록 후 차기 2주 시즌을 시작할까요?')) return;
+        if (act === 'reboot_season1' && !confirm('계정은 유지하고 제1시즌 1일차로 리부트 초기화할까요?')) return;
+        if (act === 'full_wipe_server' && !confirm('정말 기존 체류자·유저·세션·기록을 모두 삭제하고 완전 백지 개장할까요? (시즌1 연동·초대코드는 유지)')) return;
         runGm(act);
       });
     });
@@ -286,6 +337,55 @@ export function createGmController({ callRpc, toast, gmDialog, gmBody, gmTicketT
       runGm('sync_s1_backup', {
         s1AuthUrl: fd.get('s1AuthUrl'),
         s1AdminKey: fd.get('s1AdminKey'),
+      });
+    });
+
+    const bigAnnForm = gmBody.querySelector('#gmBigAnnouncementForm');
+    const annSubmitBtn = gmBody.querySelector('#gmAnnSubmitBtn');
+    const annCancelBtn = gmBody.querySelector('#gmAnnCancelEditBtn');
+    bigAnnForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(bigAnnForm);
+      const editId = String(fd.get('editId') || '').trim();
+      const payload = {
+        title: fd.get('title'),
+        body: fd.get('body'),
+        popup: Boolean(bigAnnForm.querySelector('input[name="popup"]')?.checked),
+        pinned: Boolean(bigAnnForm.querySelector('input[name="pinned"]')?.checked),
+      };
+      if (editId) {
+        runGm('edit_announcement', { id: editId, ...payload });
+      } else {
+        runGm('publish_announcement', payload);
+      }
+    });
+    annCancelBtn?.addEventListener('click', () => {
+      if (!bigAnnForm) return;
+      bigAnnForm.reset();
+      bigAnnForm.querySelector('input[name="editId"]').value = '';
+      if (annSubmitBtn) annSubmitBtn.textContent = '📢 전체 공지 게시 (전원 즉시 반영)';
+      annCancelBtn.classList.add('hidden');
+    });
+    gmBody.querySelectorAll('[data-edit-ann]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = (gmData.announcements || []).find((a) => a.id === btn.dataset.editAnn);
+        if (!target || !bigAnnForm) return;
+        bigAnnForm.querySelector('input[name="editId"]').value = target.id;
+        bigAnnForm.querySelector('input[name="title"]').value = target.title || '';
+        bigAnnForm.querySelector('textarea[name="body"]').value = target.body || '';
+        const popEl = bigAnnForm.querySelector('input[name="popup"]');
+        if (popEl) popEl.checked = Boolean(target.popup);
+        const pinEl = bigAnnForm.querySelector('input[name="pinned"]');
+        if (pinEl) pinEl.checked = Boolean(target.pinned);
+        if (annSubmitBtn) annSubmitBtn.textContent = '💾 공지 수정 저장';
+        annCancelBtn?.classList.remove('hidden');
+        bigAnnForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+    gmBody.querySelectorAll('[data-del-ann]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!confirm('이 공지사항을 삭제할까요?')) return;
+        runGm('delete_announcement', { id: btn.dataset.delAnn });
       });
     });
 

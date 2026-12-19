@@ -63,6 +63,7 @@
         <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
         <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
         <button type="button" id="bagBtn" class="btn-ghost-sm hidden" title="내 소지품·밀수 가방">🎒 가방</button>
+        <button type="button" id="noticeBoardBtn" class="btn-ghost-sm" title="운영자 전체 공지사항">📢 공지 <span id="noticeUnreadDot" class="badge-dot hidden">N</span></button>
         <button type="button" id="patchNoteBtn" class="btn-ghost-sm" title="최신 업데이트 패치노트">📜 패치노트</button>
         <button type="button" id="guideBtn" class="btn-ghost-sm" title="게임 방법·튜토리얼">❓ 가이드</button>
         <button type="button" id="ticketBtn" class="btn-ghost-sm" title="건의·버그·신고함">📮 건의·신고</button>
@@ -400,6 +401,18 @@
         <button type="button" id="patchNoteConfirmBtn" class="btn-amber">확인 · 제0부두로 입장!</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- 10. 운영자 전체 공지사항 모달 -->
+  <dialog id="noticeBoardDialog" class="dialog-wide" closedby="any" aria-labelledby="noticeBoardTitle">
+    <div class="dialog-head">
+      <h1 id="noticeBoardTitle">📢 《선문야사: 흑야 IF》 전체 공지사항</h1>
+      <div class="dialog-head-actions">
+        <button type="button" id="noticeWriteGmBtn" class="btn-amber-sm hidden">✏️ 공지 작성 (GM)</button>
+        <button type="button" class="dialog-close" data-close-dialog aria-label="닫기">✕</button>
+      </div>
+    </div>
+    <div id="noticeBoardBody" class="stack-form" style="max-height:74dvh;overflow-y:auto;padding-right:4px"></div>
   </dialog>
 
   <script type="module" src="/app.js"></script>

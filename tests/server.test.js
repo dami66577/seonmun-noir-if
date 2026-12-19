@@ -857,7 +857,26 @@ test('느와르 대격변 v3 통합 테스트 (50인 NPC·세관검문·FM도청
     assert.equal(srv.state.users[r1.userId].season.silver, 600);
     assert.equal(srv.state.noir.npcs.length, 100);
 
-    // 11. GM 서버 완전 백지 초기화(full_wipe_server) — 체류자/유저/세션 0명, S1 연동부·초대코드 보존, 100인 NPC 리셋!
+    // 11. GM 큰 전체 공지사항 작성·수정·삭제 검증
+    const pubAnn = await c1.call('gm.action', {
+      action: 'publish_announcement',
+      params: { title: '그랜드 오픈 안내', body: '첫째 줄\n둘째 줄 공지 본문입니다.', popup: true, pinned: true },
+    });
+    assert.equal(pubAnn.ok, true);
+    assert.equal(srv.state.announcements.length, 1);
+    assert.ok(srv.state.announcements[0].body.includes('\n'));
+    assert.equal(srv.state.config.latestPopupAnnouncementId, pubAnn.announcement.id);
+    const editAnn = await c1.call('gm.action', {
+      action: 'edit_announcement',
+      params: { id: pubAnn.announcement.id, title: '그랜드 오픈 안내 (수정)', body: '수정된 본문', popup: true, pinned: true },
+    });
+    assert.equal(editAnn.ok, true);
+    assert.equal(srv.state.announcements[0].title, '그랜드 오픈 안내 (수정)');
+    const delAnn = await c1.call('gm.action', { action: 'delete_announcement', params: { id: pubAnn.announcement.id } });
+    assert.equal(delAnn.ok, true);
+    assert.equal(srv.state.announcements.length, 0);
+
+    // 12. GM 서버 완전 백지 초기화(full_wipe_server) — 체류자/유저/세션 0명, S1 연동부·초대코드 보존, 100인 NPC 리셋!
     srv.state.legacyDirectory['tester_s1'] = { username: 'tester_s1', displayName: '시즌1동문', sectId: 'hwayang' };
     const wipeRes = await c1.call('gm.action', { action: 'full_wipe_server', params: { reason: '전면 백지 테스트' } });
     assert.equal(wipeRes.ok, true);

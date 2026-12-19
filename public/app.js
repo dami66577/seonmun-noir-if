@@ -24,6 +24,7 @@ const STORAGE_GM_KEY = 'seonmun_noir_gm_key';
 const STORAGE_WORK_KEY = 'seonmun_noir_work_mode';
 const STORAGE_GUIDE_SEEN_KEY = 'seonmun_noir_guide_seen_v1';
 const STORAGE_PATCH_SEEN_KEY = 'seonmun_noir_patch_seen_v4_pixel_vendetta';
+const STORAGE_NOTICE_SEEN_KEY = 'seonmun_noir_notice_seen_id';
 let lastSeenKillFeedId = null;
 let noirCutinTimer = null;
 
@@ -67,6 +68,7 @@ const duelDialog = $('#duelDialog');
 const guideDialog = $('#guideDialog');
 const bagDialog = $('#bagDialog');
 const patchNoteDialog = $('#patchNoteDialog');
+const noticeBoardDialog = $('#noticeBoardDialog');
 
 function esc(str) {
   return String(str ?? '')
@@ -379,6 +381,87 @@ function maybeShowPatchNotes() {
   patchNoteDialog.showModal();
 }
 
+function getLatestAnnouncementKey() {
+  const popupKey = state?.config?.latestPopupAnnouncementId || '';
+  if (popupKey) return popupKey;
+  const first = (state?.announcements || [])[0];
+  return first ? `${first.id}:${first.updatedAt || first.createdAt || 0}` : '';
+}
+
+function updateNoticeUnreadBadge() {
+  const dot = $('#noticeUnreadDot');
+  if (!dot) return;
+  const key = getLatestAnnouncementKey();
+  if (!key) {
+    dot.classList.add('hidden');
+    return;
+  }
+  let seen = '';
+  try { seen = localStorage.getItem(STORAGE_NOTICE_SEEN_KEY) || ''; } catch {}
+  dot.classList.toggle('hidden', seen === key);
+}
+
+function renderNoticeBoard() {
+  const body = $('#noticeBoardBody');
+  const writeBtn = $('#noticeWriteGmBtn');
+  if (!body) return;
+  if (writeBtn) writeBtn.classList.toggle('hidden', !state?.isGm);
+  const list = state?.announcements || [];
+  if (!list.length) {
+    body.innerHTML = `
+      <div class="gm-card">
+        <p class="muted-line" style="margin:0">등록된 운영자 전체 공지사항이 아직 없습니다.</p>
+        ${state?.isGm ? '<p class="muted-line" style="margin:6px 0 0">우상단 <strong>[✏️ 공지 작성 (GM)]</strong> 또는 <strong>GM 관제센터 → ① 현황·시즌</strong>에서 큰 공지를 바로 작성할 수 있습니다!</p>' : ''}
+      </div>
+    `;
+    return;
+  }
+  body.innerHTML = list.map((a, idx) => {
+    const dt = new Date(a.updatedAt || a.createdAt || Date.now());
+    const dateStr = `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+    return `
+      <article class="gm-card" style="${idx === 0 ? 'border-color:color-mix(in srgb, var(--amber) 55%, var(--border))' : ''}">
+        <div class="section-head" style="margin-bottom:8px">
+          <h2 style="margin:0;font-size:1.15rem;color:${idx === 0 ? 'var(--amber)' : 'var(--text)'}">${a.pinned ? '📌 ' : ''}${esc(a.title)}</h2>
+          <span class="muted-line">${esc(a.authorName || '운영진')} · ${dateStr}${a.updatedAt && a.updatedAt !== a.createdAt ? ' (수정됨)' : ''}</span>
+        </div>
+        <div style="white-space:pre-wrap;line-height:1.72;font-size:1rem;word-break:break-word">${esc(a.body)}</div>
+      </article>
+    `;
+  }).join('') + `
+    <div style="display:flex;justify-content:flex-end;margin-top:4px">
+      <button type="button" id="noticeBoardConfirmBtn" class="btn-amber">확인</button>
+    </div>
+  `;
+  body.querySelector('#noticeBoardConfirmBtn')?.addEventListener('click', () => noticeBoardDialog?.close());
+}
+
+function openNoticeBoardModal() {
+  if (!noticeBoardDialog) return;
+  const key = getLatestAnnouncementKey();
+  if (key) {
+    try { localStorage.setItem(STORAGE_NOTICE_SEEN_KEY, key); } catch {}
+  }
+  updateNoticeUnreadBadge();
+  renderNoticeBoard();
+  if (!noticeBoardDialog.open) noticeBoardDialog.showModal();
+}
+
+function maybeShowLatestAnnouncementPopup() {
+  updateNoticeUnreadBadge();
+  const popupKey = state?.config?.latestPopupAnnouncementId || '';
+  if (!popupKey || !noticeBoardDialog || !(state?.announcements || []).length) return;
+  let seen = '';
+  try { seen = localStorage.getItem(STORAGE_NOTICE_SEEN_KEY) || ''; } catch {}
+  if (seen === popupKey) return;
+  // GM 관제센터가 열려 있는 동안(본인이 방금 작성한 직후)에는 방해하지 않고 뱃지만 갱신
+  if (gmDialog?.open || authDialog?.open) return;
+  try { localStorage.setItem(STORAGE_NOTICE_SEEN_KEY, popupKey); } catch {}
+  updateNoticeUnreadBadge();
+  renderNoticeBoard();
+  if (!noticeBoardDialog.open) noticeBoardDialog.showModal();
+}
+
 /* ---------------- Modern Web Guidance: light-dismiss fallback & dark mode ---------------- */
 function initDialogs() {
   document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
@@ -674,6 +757,7 @@ function connectWs() {
       state = msg.state;
       scheduleRender();
       maybeOpenInviteModal();
+      maybeShowLatestAnnouncementPopup();
       if (state?.me) maybeShowFirstGuide();
       return;
     }
@@ -902,6 +986,11 @@ function initAuthForms() {
     if (!ticketDialog.open) ticketDialog.showModal();
   });
 
+  $('#noticeBoardBtn')?.addEventListener('click', () => openNoticeBoardModal());
+  $('#noticeWriteGmBtn')?.addEventListener('click', () => {
+    noticeBoardDialog?.close();
+    $('#gmOpenBtn')?.click();
+  });
   $('#patchNoteBtn')?.addEventListener('click', () => openPatchNoteModal());
   $('#patchNoteConfirmBtn')?.addEventListener('click', () => patchNoteDialog?.close());
   $('#guideBtn')?.addEventListener('click', () => openGuideModal(0));
