@@ -1106,7 +1106,7 @@ function openDuelModal(targetUserId) {
           ${tactics.map((t) => `<option value="${t.id}" ${saved.tactic === t.id ? 'selected' : ''}>${esc(t.name)} — ${esc(t.desc)}</option>`).join('')}
         </select>
       </label>
-      <div class="field-row" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="field-row field-row-3">
         <label class="field"><span>1합 초식</span><select name="slot0">${moveOpts(saved.slots?.[0] || 'strike')}</select></label>
         <label class="field"><span>2합 초식</span><select name="slot1">${moveOpts(saved.slots?.[1] || 'sig')}</select></label>
         <label class="field"><span>3합 초식</span><select name="slot2">${moveOpts(saved.slots?.[2] || 'guard')}</select></label>
@@ -1175,6 +1175,10 @@ function switchTab(tab, opts = {}) {
   activeTab = tab;
   if (opts.chatChannel) chatChannel = opts.chatChannel;
   $$('[data-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
+  if (window.innerWidth <= 960) {
+    const activeTop = $(`.top-tabs .nav-tab[data-tab="${tab}"]`);
+    activeTop?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
   if (tab === 'chat' && chatChannel === 'dm' && state?.me?.unreadDms > 0) {
     callRpc('dm.markRead');
   }
@@ -2419,6 +2423,7 @@ function renderMarketTab() {
       xLabels: history.map((h) => h.label || ''),
       width: 560,
       height: 190,
+      pad: { l: 44, r: 26, t: 14, b: 28 },
       yMin: 0,
       unit: '냥',
     });

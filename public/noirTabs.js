@@ -336,7 +336,7 @@ export function renderSyndicateTab(container, { state, catalog, callRpc, toast, 
                     ${(catalog.duelTactics || []).map((t) => `<option value="${t.id}" ${me.duelLoadout?.tactic === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
                   </select>
                 </label>
-                <div class="field-row" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+                <div class="field-row field-row-3">
                   ${[0, 1, 2].map((idx) => `
                     <label class="field">
                       <span>${idx + 1}합</span>

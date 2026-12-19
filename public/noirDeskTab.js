@@ -99,7 +99,7 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
 
       ${me && !isDead ? `
         <div class="intel-callout" style="margin-bottom:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
-          <div style="flex:1;min-width:220px">
+          <div style="flex:1;min-width:min(220px,100%)">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
               <span>❤️ 내 체력 <strong>${hp}/${maxHp}</strong> ${(me.reincarnations || 0) > 0 ? `· 🔥 제${me.reincarnations + 1}생` : ''} ${revengeActive ? '· <strong style="color:#ff9494">🩸 복수의 피 활성 (+40% 보상 · 다굴 -35%)</strong>' : ''}</span>
               <span class="muted-line">${hp <= 35 ? '⚠️ 빈사! 다굴 맞으면 사망!' : '5분마다 +10 자연 회복'}</span>
@@ -121,7 +121,7 @@ export function renderNoirDeskTab(container, { state, catalog, callRpc, toast })
       <p class="muted-line" style="margin-bottom:10px">
         부두마다 10명씩 총 <strong>100명</strong>이 활동합니다. 한 명을 즉결 처단(2AP·120냥)하면 <strong>그 조직에 현상수배</strong>로 찍혀 동료 NPC들이 우르르 몰려와 다굴칩니다! 체력이 0이 되면 실제로 <strong>사망</strong>하고 빼앗긴 은화가 원수들 현상금에 얹어지며, <strong>🔥 복수귀로 환생</strong>해 복수 버프로 원수들을 찢어놓을 수 있습니다! 생존 NPC가 <strong>5명 이하</strong>가 되면 즉시 100명까지 대규모 충원됩니다.
       </p>
-      <div class="grid-cards" style="max-height:480px;overflow-y:auto;padding-right:4px">
+      <div class="grid-cards" style="max-height:480px;overflow-y:auto;padding-right:4px;padding-bottom:52px">
         ${filteredNpcs.length ? filteredNpcs.map((npc) => {
           const isDown = npc.status !== 'active';
           const isNemesis = nemesisSet.has(npc.id);

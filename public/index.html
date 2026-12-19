@@ -57,20 +57,24 @@
       </nav>
 
       <div class="top-actions">
-        <span class="presence-chip" id="presencePill" title="현재 접속자">접속 0</span>
-        <button type="button" id="fontScaleBtn" class="tool-btn font-scale-btn" title="글자 크기 조절 (보통 · 크게 · 아주 크게)">가</button>
-        <button type="button" id="soundToggleBtn" class="tool-btn" title="느와르 효과음 켜기/끄기">🔊</button>
-        <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
-        <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
-        <button type="button" id="bagBtn" class="btn-ghost-sm hidden" title="내 소지품·밀수 가방">🎒 가방</button>
-        <button type="button" id="noticeBoardBtn" class="btn-ghost-sm" title="운영자 전체 공지사항">📢 공지 <span id="noticeUnreadDot" class="badge-dot hidden">N</span></button>
-        <button type="button" id="patchNoteBtn" class="btn-ghost-sm" title="최신 업데이트 패치노트">📜 패치노트</button>
-        <button type="button" id="guideBtn" class="btn-ghost-sm" title="게임 방법·튜토리얼">❓ 가이드</button>
-        <button type="button" id="ticketBtn" class="btn-ghost-sm" title="건의·버그·신고함">📮 건의·신고</button>
-        <button type="button" id="gmOpenBtn" class="gm-pill hidden" title="운영 관제센터">
-          GM <span id="gmUnreadBadge" class="badge-dot hidden">0</span>
-        </button>
-        <button type="button" id="authBtn" class="btn-amber-sm">입장 · 로그인</button>
+        <div class="top-tools-scroll" aria-label="도구 및 안내">
+          <span class="presence-chip" id="presencePill" title="현재 접속자">접속 0</span>
+          <button type="button" id="fontScaleBtn" class="tool-btn font-scale-btn" title="글자 크기 조절 (보통 · 크게 · 아주 크게)">가</button>
+          <button type="button" id="bagBtn" class="btn-ghost-sm hidden" title="내 소지품·밀수 가방">🎒 가방</button>
+          <button type="button" id="patchNoteBtn" class="btn-ghost-sm" title="최신 업데이트 패치노트">📜 패치노트</button>
+          <button type="button" id="guideBtn" class="btn-ghost-sm" title="게임 방법·튜토리얼">❓ 가이드</button>
+          <button type="button" id="ticketBtn" class="btn-ghost-sm" title="건의·버그·신고함">📮 건의·신고</button>
+          <button type="button" id="soundToggleBtn" class="tool-btn" title="느와르 효과음 켜기/끄기">🔊</button>
+          <button type="button" id="workModeBtn" class="tool-btn" title="회사 웹 모드(물류 장부 위장)">💼</button>
+          <button type="button" id="themeToggleBtn" class="tool-btn" title="다크/라이트 테마 전환">◐</button>
+        </div>
+        <div class="top-primary-actions">
+          <button type="button" id="noticeBoardBtn" class="btn-ghost-sm" title="운영자 전체 공지사항">📢 공지 <span id="noticeUnreadDot" class="badge-dot hidden">N</span></button>
+          <button type="button" id="gmOpenBtn" class="gm-pill hidden" title="운영 관제센터">
+            GM <span id="gmUnreadBadge" class="badge-dot hidden">0</span>
+          </button>
+          <button type="button" id="authBtn" class="btn-amber-sm">입장 · 로그인</button>
+        </div>
       </div>
     </div>
   </header>
@@ -129,7 +133,7 @@
     <button type="button" class="dock-btn" data-tab="market"><span class="dock-ico">📈</span><span>주식판</span></button>
     <button type="button" class="dock-btn" data-tab="syndicate"><span class="dock-ico">🔥</span><span>암투</span></button>
     <button type="button" class="dock-btn" data-tab="desk"><span class="dock-ico">🕵️</span><span>공작</span></button>
-    <button type="button" class="dock-btn" data-tab="chat"><span class="dock-ico">💬</span><span>채팅</span></button>
+    <button type="button" class="dock-btn" data-tab="chat"><span class="dock-ico">📻</span><span>무전</span></button>
     <button type="button" class="dock-btn" data-tab="hall"><span class="dock-ico">🏮</span><span>전당</span></button>
   </nav>
 
@@ -155,7 +159,7 @@
     </div>
     <div id="liveChatMessages" class="live-chat-messages"></div>
     <div id="liveChatForm" class="live-chat-form" role="group" aria-label="실시간 채팅 입력">
-      <textarea id="liveChatInput" rows="1" maxlength="240" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" aria-autocomplete="none" placeholder="유저들과 실시간 대화… (*지문* · /주사위 · Enter 전송)"></textarea>
+      <textarea id="liveChatInput" rows="1" maxlength="240" class="chat-textarea" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore="true" data-lpignore="true" data-bwignore="true" data-form-type="other" aria-autocomplete="none" placeholder="대화 입력… (/주사위)"></textarea>
       <button type="button" id="liveChatDiceBtn" class="btn-ghost-sm" title="1~100 주사위 굴리기">🎲</button>
       <button type="button" id="liveChatSendBtn" class="btn-amber-sm">전송</button>
     </div>

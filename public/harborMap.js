@@ -75,11 +75,12 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
 
   function getSize() {
     const rect = canvas.getBoundingClientRect();
-    return { w: Math.max(300, rect.width || 640), h: Math.max(240, rect.height || 380) };
+    return { w: Math.max(280, rect.width || 640), h: Math.max(180, rect.height || 220) };
   }
 
-  /** 캔버스 크기에 맞춰 640×360 마스터가 빈틈없이 또렷하게 채워지는 기본 배율 */
+  /** 캔버스 크기에 맞춰 640×360 마스터가 빈틈없이 또렷하게 채워지는 기본 배율 (모바일은 좌우 끝 구역 짤림 방지) */
   function getBaseScale(w, h) {
+    if (w < 540) return Math.min(w / MASTER_W, h / MASTER_H);
     return Math.max(w / MASTER_W, h / MASTER_H);
   }
 
@@ -409,17 +410,25 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       ctx.stroke();
       ctx.restore();
 
-      // 고가독성 구역 명패 (핀 바로 위 배치, 화면 경계 안으로 안전 클램프)
-      const countBadge = hereCount || hereNpcCount
-        ? ` (${hereCount ? `👤${hereCount}` : ''}${hereCount && hereNpcCount ? '·' : ''}${hereNpcCount ? `NPC ${hereNpcCount}` : ''})`
-        : '';
-      const tag = `${isTurf ? '🔥' : ''}${d.shortName}${countBadge}${isRally ? ' 👑' : ''}${isCustoms ? ' 🚨' : ''}${isHere ? ' ★' : ''}`;
-      const fontSize = Math.max(11, Math.min(14, Math.round(12 * Math.min(1.18, Math.max(0.92, cam.zoom)))));
+      // 고가독성 구역 명패 (핀 바로 위 배치, 모바일 좁은 화면에서는 겹침 방지를 위해 컴팩트 표기)
+      const isCompact = w < 540 && cam.zoom < 1.35;
+      let countBadge = '';
+      if (hereCount || hereNpcCount) {
+        if (isCompact) {
+          countBadge = `·${hereCount ? `👤${hereCount}/` : ''}${hereNpcCount}`;
+        } else {
+          countBadge = ` (${hereCount ? `👤${hereCount}` : ''}${hereCount && hereNpcCount ? '·' : ''}${hereNpcCount ? `NPC ${hereNpcCount}` : ''})`;
+        }
+      }
+      const shortTitle = isCompact && d.shortName.length > 4 ? d.shortName.slice(0, 4) : d.shortName;
+      const tag = `${isTurf ? '🔥' : ''}${shortTitle}${countBadge}${isRally ? '👑' : ''}${isCustoms ? '🚨' : ''}${isHere ? '★' : ''}`;
+      const baseFont = isCompact ? 10 : 12;
+      const fontSize = Math.max(10, Math.min(14, Math.round(baseFont * Math.min(1.18, Math.max(0.92, cam.zoom)))));
       ctx.font = `700 ${fontSize}px "Noto Sans KR", sans-serif`;
-      const tw = Math.ceil(ctx.measureText(tag).width) + 14;
-      const th = fontSize + 10;
-      const lx = Math.max(6, Math.min(w - tw - 6, Math.round(pos.x - tw / 2)));
-      const ly = Math.max(6, Math.min(h - th - 6, Math.round(pos.y - 12 - th)));
+      const tw = Math.ceil(ctx.measureText(tag).width) + (isCompact ? 9 : 14);
+      const th = fontSize + (isCompact ? 7 : 10);
+      const lx = Math.max(4, Math.min(w - tw - 4, Math.round(pos.x - tw / 2)));
+      const ly = Math.max(4, Math.min(h - th - 4, Math.round(pos.y - (isCompact ? 9 : 12) - th)));
 
       labelRects.push({ id: d.id, x: lx, y: ly, w: tw, h: th });
 
@@ -473,34 +482,88 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
     }
   }
 
-  // 마우스/터치 패닝 + 클릭 판정
+  // 마우스/터치 패닝 + 2손가락 핀치 줌 + 모바일 관대한 탭 판정
+  const activePointers = new Map();
   let dragging = false;
   let moved = false;
+  let downX = 0;
+  let downY = 0;
   let lastX = 0;
   let lastY = 0;
+  let lastPinchDist = 0;
+
+  function getPinchState() {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return null;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return {
+      dist: Math.hypot(dx, dy),
+      midX: (pts[0].x + pts[1].x) / 2,
+      midY: (pts[0].y + pts[1].y) / 2,
+    };
+  }
 
   const onPointerDown = (e) => {
     markInteract();
-    dragging = true;
-    moved = false;
-    lastX = e.clientX;
-    lastY = e.clientY;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     canvas.setPointerCapture?.(e.pointerId);
+    if (activePointers.size === 1) {
+      dragging = true;
+      moved = false;
+      downX = e.clientX;
+      downY = e.clientY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      lastPinchDist = 0;
+    } else if (activePointers.size === 2) {
+      dragging = true;
+      moved = true;
+      const pinch = getPinchState();
+      lastPinchDist = pinch ? pinch.dist : 0;
+      if (pinch) {
+        lastX = pinch.midX;
+        lastY = pinch.midY;
+      }
+    }
   };
   const onPointerMove = (e) => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+    }
+    if (activePointers.size >= 2) {
+      markInteract();
+      const pinch = getPinchState();
+      if (pinch && lastPinchDist > 10) {
+        const { w, h } = getSize();
+        const factor = pinch.dist / lastPinchDist;
+        cam.zoom = Math.max(0.85, Math.min(2.6, cam.zoom * factor));
+        const scale = getBaseScale(w, h) * cam.zoom;
+        cam.x -= (pinch.midX - lastX) / scale;
+        cam.y -= (pinch.midY - lastY) / scale;
+        clampCam(w, h);
+        lastPinchDist = pinch.dist;
+        lastX = pinch.midX;
+        lastY = pinch.midY;
+      }
+      return;
+    }
     if (dragging) {
       markInteract();
       const { w, h } = getSize();
       const scale = getBaseScale(w, h) * cam.zoom;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
-      cam.x -= dx / scale;
-      cam.y -= dy / scale;
-      clampCam(w, h);
+      const tapThreshold = e.pointerType === 'touch' ? 9 : 4;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > tapThreshold) moved = true;
+      if (moved) {
+        cam.x -= dx / scale;
+        cam.y -= dy / scale;
+        clampCam(w, h);
+      }
       lastX = e.clientX;
       lastY = e.clientY;
-    } else {
+    } else if (e.pointerType !== 'touch') {
       const hit = hitTestDistrict(e.clientX, e.clientY);
       if (hit !== hoverDistId) {
         hoverDistId = hit;
@@ -510,11 +573,28 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
     }
   };
   const onPointerUp = (e) => {
+    const wasSingle = activePointers.size <= 1;
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 1) {
+      const rem = Array.from(activePointers.values())[0];
+      lastX = rem.x;
+      lastY = rem.y;
+      lastPinchDist = 0;
+      return;
+    }
     if (!dragging) return;
     dragging = false;
-    if (!moved) {
+    lastPinchDist = 0;
+    if (wasSingle && !moved) {
       const hit = hitTestDistrict(e.clientX, e.clientY);
       if (hit && onSelectDistrict) onSelectDistrict(hit);
+    }
+  };
+  const onPointerCancel = (e) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) {
+      dragging = false;
+      lastPinchDist = 0;
     }
   };
   const onWheel = (e) => {
@@ -530,7 +610,7 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', () => { dragging = false; });
+  canvas.addEventListener('pointercancel', onPointerCancel);
   canvas.addEventListener('wheel', onWheel, { passive: false });
   document.addEventListener('visibilitychange', onVis);
 
@@ -564,6 +644,7 @@ export function mountHarborMap(canvas, { districts, onSelectDistrict }) {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerCancel);
       canvas.removeEventListener('wheel', onWheel);
       document.removeEventListener('visibilitychange', onVis);
     },

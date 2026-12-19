@@ -150,6 +150,13 @@ input, select, textarea { font-size: 16px; }
   gap: 6px;
   flex-shrink: 0;
 }
+.top-tools-scroll,
+.top-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
 
 .presence-chip {
   font-size: 12px;
@@ -634,7 +641,7 @@ input, select, textarea { font-size: 16px; }
 
 .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; }
 .grid-equal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 
 /* 상시 실시간 유저 채팅 플로팅 버튼 & 드로어 */
 .live-chat-fab {
@@ -852,7 +859,7 @@ button:disabled { opacity: 0.42; cursor: not-allowed; }
 }
 .avatar-circle img { width: 100%; height: 100%; object-fit: cover; }
 
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table th, .data-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border); }
 .data-table th { color: var(--muted); font-weight: 700; }
@@ -862,6 +869,7 @@ button:disabled { opacity: 0.42; cursor: not-allowed; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
 .field input, .field select, .field textarea { padding: 9px 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); width: 100%; }
 .field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.field-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hint { font-size: 12px; color: var(--muted); font-weight: 400; }
 .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
 .form-error { margin: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--seal); background: color-mix(in srgb, var(--seal) 18%, transparent); font-size: 13px; font-weight: 600; }
@@ -1009,7 +1017,7 @@ dialog::backdrop { background: rgba(7, 12, 18, 0.72); backdrop-filter: blur(2px)
 .guide-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; line-height: 1.55; }
 .guide-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 
-.toast-stack { position: fixed; right: 16px; bottom: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 32px)); }
+.toast-stack { position: fixed; right: 16px; bottom: 20px; z-index: 90; display: flex; flex-direction: column; gap: 8px; max-width: min(360px, calc(100vw - 32px)); pointer-events: none; }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--surface); border: 1px solid var(--jade); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); font-size: 13px; font-weight: 600; }
 .toast.is-error { border-color: var(--seal); }
 
@@ -1149,7 +1157,11 @@ body.is-curfew::after {
   --gutter: clamp(12px, 2vw, 28px);
 }
 
-html { font-size: 16px; }
+html {
+  font-size: 16px;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
 html[data-font-scale="large"] { font-size: 18px; }
 html[data-font-scale="xlarge"] { font-size: 20px; }
 
@@ -1158,7 +1170,7 @@ body {
   line-height: 1.65;
   word-break: keep-all;
   overflow-wrap: break-word;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .font-scale-btn {
@@ -1294,7 +1306,7 @@ body {
 /* ==================== 보물상자 v3: 5×5 세관 금고 암호 격자 ==================== */
 .breach-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(44px, 56px));
+  grid-template-columns: repeat(5, minmax(0, 56px));
   gap: 6px;
   margin-top: 8px;
 }
@@ -1487,5 +1499,416 @@ body {
     max-height: 110px;
   }
 }
+
+/* ==================== 모바일 전면 최적화 (터치 · 1줄 헤더 · 바텀시트 · 가로넘침 0) ==================== */
+@media (max-width: 960px) {
+  .top-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .top-tools-scroll,
+  .top-primary-actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 760px) {
+  /* 1. 상단 헤더: 스크롤 시 본문 가리지 않도록 static 전환 + 3단 슬림 단일행(브랜드+핵심 / 도구 스크롤 / 탭 스크롤) */
+  .topbar {
+    position: relative;
+    backdrop-filter: none;
+  }
+  .topbar-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand primary"
+      "tools tools"
+      "tabs tabs";
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 10px;
+  }
+  .brand-logo {
+    grid-area: brand;
+    min-width: 0;
+    gap: 8px;
+  }
+  .brand-text {
+    min-width: 0;
+  }
+  .brand-text strong,
+  .brand-text small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .top-actions {
+    display: contents;
+  }
+  .top-primary-actions {
+    grid-area: primary;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .top-tools-scroll {
+    grid-area: tools;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px 0 2px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+    min-width: 0;
+  }
+  .top-tools-scroll::-webkit-scrollbar { display: none; }
+  .top-tools-scroll > * {
+    flex: none;
+    white-space: nowrap;
+  }
+  .top-tabs {
+    grid-area: tabs;
+    order: unset;
+    flex-basis: auto;
+    display: flex;
+    gap: 5px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+    min-width: 0;
+  }
+  .top-tabs .nav-tab {
+    flex: none;
+    min-height: 36px;
+    padding: 6px 11px;
+    font-size: 0.88rem;
+  }
+
+  /* 2. iOS Safari 입력창 자동 확대 방지 (16px 미만 금지) & 터치 타겟 확보 */
+  input,
+  select,
+  textarea,
+  .chat-textarea,
+  .chat-form input,
+  .chat-form select {
+    font-size: max(16px, 1rem);
+  }
+  .btn-amber-sm,
+  .btn-accent-sm,
+  .btn-ghost-sm,
+  .btn-danger-sm,
+  .seg-btn,
+  .gm-tab {
+    min-height: 36px;
+    padding: 6px 11px;
+  }
+  .rp-sub-btn {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 0.82rem;
+  }
+  .tool-btn {
+    width: 36px;
+    height: 36px;
+  }
+  .font-scale-btn {
+    width: auto;
+    min-width: 38px;
+    height: 36px;
+  }
+  .dialog-close {
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+    flex: none;
+  }
+
+  /* 3. 시황 전광판 · 킬피드 · 컷인 · 쉘 여백 */
+  .ticker-inner {
+    padding: 5px 10px;
+    gap: 6px;
+  }
+  .flap-item {
+    padding: 3px 8px;
+    font-size: 0.78rem;
+    gap: 5px;
+  }
+  .flap-item small {
+    font-size: 0.68rem;
+  }
+  .killfeed-bar {
+    width: calc(100% - 20px);
+    padding: 6px 10px;
+    font-size: 0.84rem;
+    gap: 7px;
+  }
+  .noir-cutin {
+    top: 10px;
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    padding: 8px 12px;
+    font-size: 0.86rem;
+  }
+  .shell {
+    padding: 10px 10px calc(86px + env(safe-area-inset-bottom));
+  }
+  .panel {
+    padding: 12px;
+  }
+  .season-banner {
+    width: calc(100% - 20px);
+    padding: 10px 12px;
+  }
+  .site-footer {
+    font-size: 0.78rem;
+    margin-top: 20px;
+    padding-bottom: 8px;
+  }
+
+  /* 4. 항만 도트 지도 캔버스 & 구역 브리핑 (컨트롤을 지도 하단 툴바로 빼서 구역 핀 가림 0%) */
+  .harbor-canvas-wrap {
+    display: flex;
+    flex-direction: column;
+    aspect-ratio: auto;
+  }
+  .harbor-canvas {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    min-height: 195px;
+    max-height: 42dvh;
+    touch-action: none;
+  }
+  .map-topbar {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .map-topbar h1 {
+    font-size: 1.05rem;
+  }
+  .map-legend {
+    gap: 8px;
+    font-size: 0.78rem;
+    flex-wrap: wrap;
+  }
+  .map-float-controls {
+    position: static;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    gap: 5px;
+    background: #0a141e;
+    border-top: 1px solid var(--border);
+  }
+  .map-float-controls button {
+    min-height: 36px;
+    min-width: 36px;
+    padding: 4px 10px;
+    font-size: 0.82rem;
+  }
+  .district-brief {
+    padding: 12px;
+    gap: 10px;
+  }
+  .brief-info {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+  .brief-actions {
+    width: 100%;
+  }
+
+  /* 5. 카드 · 행 · 폼 · 테이블 · 도트 배너 */
+  .field-row,
+  .field-row-3 {
+    grid-template-columns: 1fr;
+  }
+  .commodity-row {
+    padding: 10px;
+    gap: 8px;
+  }
+  .commodity-info {
+    flex: 1 1 100%;
+  }
+  .trade-controls {
+    width: 100%;
+  }
+  .chat-form {
+    gap: 6px;
+  }
+  .chat-form .chat-textarea {
+    min-width: 0;
+    flex: 1 1 100%;
+    max-width: 100% !important;
+  }
+  .chat-box {
+    height: min(50dvh, 340px);
+    padding: 10px;
+  }
+  .data-table th,
+  .data-table td {
+    white-space: nowrap;
+    padding: 8px;
+    font-size: 0.85rem;
+  }
+  .pixel-scene-banner {
+    max-height: 165px;
+  }
+  .pixel-scene-banner.is-wide {
+    max-height: 180px;
+  }
+  .pixel-scene-caption {
+    font-size: 0.72rem;
+    padding: 2px 7px;
+  }
+  .newspaper-lead {
+    padding: 14px;
+  }
+  .paper-masthead {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .paper-masthead strong {
+    font-size: 1.15rem;
+  }
+  .newspaper-lead h3 {
+    font-size: 1.2rem;
+  }
+
+  /* 6. 모바일 하단 고정 독 + 풀폭 바텀시트 실시간 채팅 + 상단 토스트(FAB 겹침 방지) */
+  .mobile-dock {
+    padding: 4px 2px calc(5px + env(safe-area-inset-bottom));
+  }
+  .dock-btn {
+    min-height: 48px;
+    padding: 4px 2px;
+    font-size: 11px;
+  }
+  .dock-ico {
+    font-size: 17px;
+  }
+  .live-chat-fab {
+    right: 10px;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    padding: 8px 12px;
+    font-size: 0.82rem;
+    min-height: 38px;
+  }
+  .live-chat-drawer {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    height: min(64dvh, 480px);
+    border-radius: 12px;
+  }
+  .live-chat-head {
+    padding: 8px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .live-chat-head .trade-controls {
+    width: auto;
+    flex-wrap: nowrap;
+  }
+  .live-chat-form {
+    padding: 8px;
+    gap: 6px;
+    align-items: flex-end;
+  }
+  .live-chat-form .chat-textarea {
+    min-height: 40px;
+    min-width: 0;
+  }
+  .toast-stack {
+    top: calc(10px + env(safe-area-inset-top));
+    bottom: auto;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+  }
+
+  /* 7. 모바일 네이티브 <dialog>: 화면 풀폭 + 상단 닫기 헤더 고정(sticky) */
+  dialog,
+  dialog.dialog-wide {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 20px);
+    border-radius: 12px;
+  }
+  dialog[open] {
+    padding: 14px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dialog-head {
+    position: sticky;
+    top: -14px;
+    z-index: 4;
+    background: var(--surface);
+    margin: -14px -14px 12px;
+    padding: 12px 14px;
+  }
+  .dialog-head h1 {
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+  #patchNoteBody,
+  #noticeBoardBody {
+    max-height: none !important;
+    overflow-y: visible !important;
+    padding-right: 0 !important;
+  }
+  .share-actions {
+    flex-direction: column;
+  }
+  .share-actions > button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-inner {
+    gap: 5px 5px;
+    padding: 7px 8px;
+  }
+  .brand-logo {
+    gap: 6px;
+  }
+  .seal-mark {
+    width: 24px;
+    height: 24px;
+    font-size: 13px;
+  }
+  .brand-text strong {
+    font-size: 13px;
+  }
+  .brand-text small {
+    display: none;
+  }
+  .top-primary-actions {
+    gap: 4px;
+  }
+  .top-primary-actions .btn-ghost-sm,
+  .top-primary-actions .btn-amber-sm,
+  .top-primary-actions .gm-pill {
+    padding: 4px 7px;
+    font-size: 11.5px;
+    min-height: 34px;
+  }
+  html[data-font-scale="large"] { font-size: 17px; }
+  html[data-font-scale="xlarge"] { font-size: 18.5px; }
+}
+
 
 
